@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { combinarHoras, horasDelDia, ahoraLima, cargarMar, cargarMarVarias, mareasDelDia, urlMar, urlViento } from '../site/js/mar.js';
+import { urlPico, cargarPeriodoPico, unirPico } from '../site/js/pico.js';
 
 const marJson = { hourly: { time: ['2026-10-09T06:00', '2026-10-09T07:00'], wave_height: [0.7, null], wave_period: [9.1, 9.0] } };
 const vientoJson = { hourly: { time: ['2026-10-09T06:00', '2026-10-09T07:00'], wind_speed_10m: [5, 9], wind_direction_10m: [200, 210] } };
@@ -91,4 +92,35 @@ test('cargarMarVarias: una consulta por API para todas las playas, en orden', as
 test('cargarMarVarias: si faltan lugares en la respuesta, falla', async () => {
   const falso = async () => ({ ok: true, json: async () => ({ hourly: { time: [] } }) });
   await assert.rejects(() => cargarMarVarias([{ lat: 0, lon: 0 }, { lat: 1, lon: 1 }], falso), /1 lugares de 2/);
+});
+
+// Periodo pico (surf): consulta aparte al modelo ECMWF.
+const dos = [{ lat: -12.3, lon: -76.8 }, { lat: -4.1, lon: -81 }];
+const picoJson = (valores) => ({ hourly: { time: ['2026-10-09T06:00', '2026-10-09T07:00'], wave_peak_period: valores } });
+const respuesta = (cuerpo, ok = true) => async () => ({ ok, status: ok ? 200 : 500, json: async () => cuerpo });
+
+test('urlPico: modelo ECMWF y todas las playas en una consulta', () => {
+  const u = urlPico(dos);
+  assert.match(u, /models=ecmwf_wam025/);
+  assert.match(u, /hourly=wave_peak_period/);
+  assert.match(u, /latitude=-12\.3,-4\.1&longitude=-76\.8,-81/);
+  assert.match(u, /timezone=America%2FLima/);
+});
+
+test('cargarPeriodoPico: por playa y en orden; sin valores null', async () => {
+  const r = await cargarPeriodoPico(dos, respuesta([picoJson([13.1, null]), picoJson([null, null])]));
+  assert.deepEqual(r, [{ '2026-10-09T06:00': 13.1 }, {}]);
+  assert.deepEqual(await cargarPeriodoPico([dos[0]], respuesta(picoJson([12, 14]))), [{ '2026-10-09T06:00': 12, '2026-10-09T07:00': 14 }]);
+});
+
+test('cargarPeriodoPico: respuesta con error o incompleta rechaza', async () => {
+  await assert.rejects(cargarPeriodoPico(dos, respuesta({}, false)), /500/);
+  await assert.rejects(cargarPeriodoPico(dos, respuesta([picoJson([1, 2])])), /1 lugares de 2/);
+});
+
+test('unirPico: añade tpPico sin modificar la entrada', () => {
+  const horas = [{ hora: '2026-10-09T06:00', tp: 9 }, { hora: '2026-10-09T07:00', tp: 9 }];
+  assert.deepEqual(unirPico(horas, { '2026-10-09T06:00': 13 }).map((h) => h.tpPico), [13, null]);
+  assert.deepEqual(unirPico(horas, undefined).map((h) => h.tpPico), [null, null]);
+  assert.equal('tpPico' in horas[0], false);
 });

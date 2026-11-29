@@ -1,8 +1,11 @@
 import { cargarMar, cargarMarVarias, horasDelDia, ahoraLima, mareasDelDia } from './mar.js';
+import { cargarPeriodoPico, unirPico, picoUtil } from './pico.js';
 import {
   evaluarPlayaDia, evaluarTsunami, estadoDhn, estadoDia, resultadoSinMar, alertaOleaje, resumenOleajeDia, ETIQUETA_NIVEL,
-  describirSinBloque, motivoHora, gradoMar, colorRafaga, COLOR_GRADO, ETIQUETA_GRADO,
+  describirSinBloque, motivoHora, gradoMar, colorRafaga, esTerral, colorSegunPerfil, numeroVelocidad, COLOR_GRADO, ETIQUETA_GRADO,
 } from './score.js';
+import { DEPORTES, IDS } from './sports.js';
+import { deporteDeHash, elegirDeporte, leerDeporte, guardarDeporte } from './deporte.js';
 import {
   IMPRESIONES, IMPRESIONES_VIENTO, nuevaSalida, agregarSalida, factorAprendidoDePlaya, factorVientoAprendido, fusionar,
   hsBaseDelDia, vientoBaseDelDia, leerSalidas, guardarSalidas,
@@ -11,7 +14,7 @@ import { NOMBRES as FASES, posicionCiclo, indiceFase, iluminacion, tipoMarea, pr
 import { textoResumen, enlaceWhatsapp, dibujarTarjeta } from './compartir.js';
 import { conCache, leerCache, guardarCache, podarCache } from './cache.js';
 import { cercanas, zonasDe, conGrifos } from './catalogo.js';
-import { leerMisPlayas, playasAVer, guardarMisPlayas } from './mis-playas.js';
+import { leerMisPlayas, playasAVer, playasACargar, guardarMisPlayas } from './mis-playas.js';
 import { panelSelector } from './selector.js';
 import { barraVisible } from './barra-marca.js';
 
@@ -59,7 +62,37 @@ const estado = {
   actualizando: false, ultimoRefresco: 0, tempMar: null, climaMar: null, grifos: null, salidas: [], abiertas: new Set(), mensajeSalidas: '',
   // Mis playas: catálogo completo, ids elegidos y estado del panel para elegirlas.
   catalogo: null, ids: null, selector: false, consulta: '', cerca: null, ubicando: false, mensajeSelector: '', turno: 0,
+  // Deporte que se muestra y periodo pico por playa (solo lo usa surf).
+  deporte: elegirDeporte(location.hash, leerDeporte(almacen())), pico: null,
+  // Una lista de playas por deporte. El mar y el pico se guardan por playa; estado.mar y estado.pico son los de las
+  // playas del deporte abierto, en su orden. editando: ya se cambió la lista con el panel abierto.
+  listas: null, marPorId: new Map(), picoPorId: new Map(), editando: false,
 };
+if (deporteDeHash(location.hash)) guardarDeporte(almacen(), estado.deporte);
+
+const perfil = () => DEPORTES[estado.deporte];
+
+const delCatalogo = (ids) => ids.map((id) => estado.catalogo.playas.find((p) => p.id === id)).filter(Boolean);
+// Ids que se ven en el deporte abierto: los elegidos o, si no eligió, los sugeridos.
+const idsVistos = () => playasAVer(estado.ids, perfil().playas);
+
+// Deja en pantalla la lista del deporte abierto con los datos ya cargados.
+function aplicarDeporte() {
+  estado.ids = estado.listas[estado.deporte];
+  const playas = delCatalogo(idsVistos());
+  estado.config = { ...estado.config, playas };
+  estado.mar = playas.map((p) => estado.marPorId.get(p.id) ?? null);
+  estado.pico = playas.map((p) => estado.picoPorId.get(p.id));
+}
+
+// ¿Alguna lista tiene una playa cuyo mar todavía no se ha pedido?
+const faltanDatos = () => playasACargar(estado.listas, DEPORTES).some((id) => !estado.marPorId.has(id));
+// Umbrales del deporte elegido sobre los comunes de config.json.
+const umbrales = () => ({ ...estado.config.umbrales, ...perfil().umbrales });
+// Velocidades en la unidad del deporte (por dentro, km/h).
+const vel = (kmh) => numeroVelocidad(kmh, perfil().unidad);
+const unidadVel = () => (perfil().unidad === 'kn' ? 'nudos' : 'km/h');
+const conUnidad = (kmh) => `${vel(kmh)} ${unidadVel()}`;
 
 // Uso frecuente: lo pedido hace menos de 30 min (Open-Meteo, temperatura, grifos, clima) sale de la caché del
 // navegador sin volver a pedirse. El aviso del DHN se lee siempre (es un archivo pequeño y trae las alertas de
@@ -70,9 +103,11 @@ async function iniciar({ forzar = false } = {}) {
   if (!estado.selector) raiz.replaceChildren(el('p', { class: 'cargando', text: 'Consultando el mar y el aviso del DHN…' }));
   const a = almacen();
   const [config, catalogo] = await Promise.all([cargarJson('./config.json'), cargarJson('./playas.json')]);
-  // estado.ids es lo que el remero eligió; si todavía no eligió, se muestran las playas de ejemplo.
-  estado.ids ??= leerMisPlayas(a, catalogo.playas.map((p) => p.id));
-  const playas = playasAVer(estado.ids).map((id) => catalogo.playas.find((p) => p.id === id)).filter(Boolean);
+  // estado.listas es lo que se eligió en cada deporte ([] si nada: se ven las playas sugeridas).
+  const idsCatalogo = catalogo.playas.map((p) => p.id);
+  estado.listas ??= Object.fromEntries(Object.keys(DEPORTES).map((id) => [id, leerMisPlayas(a, idsCatalogo, id)]));
+  estado.catalogo = catalogo;
+  const playas = delCatalogo(playasACargar(estado.listas, DEPORTES));
   const json = (clave, url) => conCache(a, clave, () => cargarJson(url), { forzar }).then((r) => r.datos).catch(() => null);
   const claveMar = `mar:${playas.map((p) => `${p.lat},${p.lon}`).join(';')}`;
   const [dhn, tempMar, climaMar, grifos, mar] = await Promise.all([
@@ -91,8 +126,9 @@ async function iniciar({ forzar = false } = {}) {
   // Con el mar de la selección actual ya guardado, sobra el de selecciones anteriores (cada uno ocupa bastante).
   if (mar && !mar.vencido) podarCache(a, claveMar);
   // Playas y datos del mar se asignan juntos: van emparejados por posición.
-  Object.assign(estado, { catalogo, config: { ...config, playas }, dhn, tempMar, climaMar, grifos });
-  estado.mar = mar?.datos ?? playas.map(() => null);
+  Object.assign(estado, { config, dhn, tempMar, climaMar, grifos, picoPorId: new Map() });
+  estado.marPorId = new Map(playas.map((p, i) => [p.id, mar?.datos[i] ?? null]));
+  aplicarDeporte();
   estado.salidas = leerSalidas(a);
   estado.ahoraMs = Date.now();
   estado.marMs = mar?.t ?? estado.ahoraMs;
@@ -100,6 +136,16 @@ async function iniciar({ forzar = false } = {}) {
   estado.diaCargado = ahoraLima(estado.ahoraMs).slice(0, 10);
   pintar();
   refrescar({ forzar });
+  if (!playas.length) return;
+  // Si falla o tarda, surf usa el periodo promedio y los demás deportes ni se enteran.
+  const clavePico = claveMar.replace(/^mar:/, 'pico:');
+  conCache(a, clavePico, () => cargarPeriodoPico(playas), { forzar }).then((respuesta) => {
+    if (turno !== estado.turno) return;
+    const pico = picoUtil(respuesta, estado.sinConexion);
+    estado.picoPorId = new Map(playas.map((p, i) => [p.id, pico?.[i]]));
+    aplicarDeporte();
+    if (perfil().reglas.ola === 'rango') pintar();
+  }).catch(() => {});
 }
 
 // Pide a la VPS que relea el DHN y la temperatura del mar. El servidor decide: solo lo hace si el último dato
@@ -137,13 +183,16 @@ function fechaDelDia(offset) {
 
 function evaluarTodo() {
   const { config, dhn, ahoraMs } = estado;
+  const elegido = perfil();
   const tsun = evaluarTsunami(dhn?.tsunami, ahoraMs);
   const fecha = fechaDelDia(estado.dia);
   const resultados = config.playas.map((playa, i) => {
     // Con 3 o más salidas registradas en esta playa, sus factores de ola y de viento aprendidos reemplazan a los del config.
+    // Fuera de la zona de remo (surf, viento, buceo) lo aprendido remando no aplica.
     const aprendido = factorAprendidoDePlaya(estado.salidas, playa);
     const aprendidoViento = factorVientoAprendido(estado.salidas, playa.id);
-    const horas = estado.mar[i];
+    const horas = estado.mar[i] ? unirPico(estado.mar[i], estado.pico?.[i]) : estado.mar[i];
+    const mareas = horas ? mareasDelDia(horas, fecha) : [];
     const playaFactores = {
       ...playa,
       ...(aprendido ? { factorOla: aprendido.factor } : {}),
@@ -157,11 +206,17 @@ function evaluarTodo() {
       ahoraMs,
       config,
       tsunamiAlerta: tsun.estado === 'alerta',
+      perfil: elegido,
+      mareas,
     });
     const base = horas ? evaluar(ahoraMs) : resultadoSinMar(playa);
     // Para los gráficos se muestra el día completo (incluidas las horas ya pasadas); el veredicto usa solo lo que queda.
     const horasDia = horas ? evaluar(Date.parse(`${fecha}T00:00:00-05:00`)).horas : [];
-    return { ...base, horasDia, playa, indice: i, aprendido, aprendidoViento, mareas: horas ? mareasDelDia(horas, fecha) : [] };
+    const zona = elegido.factoresZona;
+    return {
+      ...base, horasDia, playa, indice: i, mareas,
+      aprendido: zona ? aprendido : null, aprendidoViento: zona ? aprendidoViento : null,
+    };
   });
   const oleaje = resumenOleajeDia({
     aviso: dhn?.aviso ?? null, playas: config.playas, fecha, ventana: config.ventana,
@@ -244,8 +299,13 @@ function bloqueTemperatura() {
   const posicion = Math.max(0, Math.min(100, 50 + (dif / limite) * 50));
   const marca = el('span', { class: 'marca' });
   marca.style.left = `${posicion}%`;
-  return el('section', { class: `temperatura ${tono}` },
-    el('h2', { text: 'Temperatura del mar' }),
+  // Plegable: cerrada se ve lo importante; se recuerda si la abriste mientras la página siga abierta.
+  const resumen = el('summary', {},
+    el('span', { class: 'temp-resumen' },
+      el('h2', { text: 'Temperatura del mar' }),
+      el('strong', { text: `${num1(actual)} °C` }),
+      el('span', { class: 'dif', text: titular })));
+  const plegable = el('details', estado.tempAbierta ? { open: '' } : {}, resumen,
     el('div', { class: 'temp-cifras' },
       el('div', {}, el('span', { class: 'grande', text: `${num1(actual)} °C` }), el('span', { class: 'etiqueta', text: 'Actual' })),
       el('div', {}, el('span', { class: 'grande suave', text: `${num1(normal)} °C` }), el('span', { class: 'etiqueta', text: 'Habitual' })),
@@ -254,7 +314,11 @@ function bloqueTemperatura() {
     el('div', { class: 'escala', role: 'img', 'aria-label': `${titular}` }, marca),
     el('div', { class: 'escala-rotulos' }, el('span', { text: `−${limite} °C` }), el('span', { text: 'habitual' }), el('span', { text: `+${limite} °C` })),
     graficoHistorico(),
-    el('p', { class: 'gris pequeno', text: `${medidas.every((m) => m.fuente === 'openmeteo') ? 'Dato del modelo Open-Meteo, usado porque NOAA no respondió' : 'Lectura satelital (NOAA OISST, preliminar)'} del ${fechaCorta(Date.parse(`${medidas[0].fecha}T12:00:00-05:00`))}; habitual = promedio 1991–2020 de ese día. Referencia de la zona, mar abierto frente a la costa: en la orilla puede variar.` }),
+    el('p', { class: 'gris pequeno', text: `${medidas.every((m) => m.fuente === 'openmeteo') ? 'Dato del modelo Open-Meteo, usado porque NOAA no respondió' : 'Lectura satelital (NOAA OISST, preliminar)'} del ${fechaCorta(Date.parse(`${medidas[0].fecha}T12:00:00-05:00`))}; habitual = promedio 1991–2020 de ese día. Referencia de la zona, mar abierto frente a la costa: en la orilla puede variar.` }));
+  plegable.addEventListener('toggle', () => { estado.tempAbierta = plegable.open; });
+  // El aviso de dato atrasado queda siempre a la vista.
+  return el('section', { class: `temperatura ${tono}` },
+    plegable,
     diasAtraso > 7 ? el('p', { class: 'nota', text: `Atención: el último dato de temperatura del mar tiene ${diasAtraso} días.` }) : null);
 }
 
@@ -339,7 +403,9 @@ function piezas() {
     dhnViejo,
     oleajeFuerte,
     sinElegir ? null : misPlayas,
+    pestanasDeporte(),
     pestanas(),
+    ...perfil().avisos.map((t) => el('p', { class: 'nota gris', text: t })),
     bloqueOleaje(oleaje),
     bloqueTemperatura(),
     oceano ? titularOceano(resultados) : mejorOpcion(resultados),
@@ -363,12 +429,15 @@ function abrirSelector() {
   pintar();
 }
 
+// Al abrir el panel se ven como elegidas las que están en pantalla (también las sugeridas), para quitar o sumar.
+const idsEnPanel = () => (estado.editando ? estado.ids : idsVistos());
+
 function avisoPlayasDeEjemplo() {
   const b = el('button', { type: 'button', class: 'boton-mis-playas', 'data-foco': 'mis-playas', text: '📍 Elegir mis playas' });
   b.addEventListener('click', abrirSelector);
   return el('section', { class: 'playas-ejemplo' },
-    el('p', {}, el('strong', { text: 'Estás viendo playas de Lima y Callao' }),
-      el('span', { class: 'gris', text: 'Elige las tuyas por nombre o cerca de ti.' })),
+    el('p', {}, el('strong', { text: `Playas sugeridas en Lima para ${perfil().etiqueta.replace('\u200B', '')}` }),
+      el('span', { class: 'gris', text: 'Cada deporte tiene su lista: quita, suma o busca cerca de ti.' })),
     b);
 }
 
@@ -383,7 +452,7 @@ function selectorPlayas() {
   return panelSelector({
     el,
     catalogo: estado.catalogo,
-    ids: estado.ids,
+    ids: idsEnPanel(),
     consulta: estado.consulta,
     cerca: estado.cerca,
     ubicando: estado.ubicando,
@@ -398,17 +467,17 @@ function selectorPlayas() {
 
 function cambiarMisPlayas(ids) {
   estado.ids = ids;
-  estado.mensajeSelector = guardarMisPlayas(almacen(), ids)
+  estado.listas[estado.deporte] = ids;
+  estado.editando = true;
+  estado.mensajeSelector = guardarMisPlayas(almacen(), ids, estado.deporte)
     ? ''
     : 'No pude guardar en este navegador: tu selección dura mientras la página esté abierta.';
   pintar();
 }
 
 function cerrarSelector() {
-  Object.assign(estado, { selector: false, consulta: '', cerca: null, mensajeSelector: '' });
-  const cargadas = estado.config.playas.map((p) => p.id).join();
-  if (cargadas === playasAVer(estado.ids).join()) pintar();
-  else iniciar().catch(mostrarError);
+  reiniciarPanel();
+  mostrarDeporte();
 }
 
 const ERROR_UBICACION = {
@@ -458,7 +527,7 @@ function titularOceano(resultados) {
   const { mejor } = dia;
   const cuidado = mejor.color !== 'verde';
   return el('section', { class: `titular-oceano ${cuidado ? 'cuidado' : 'apto'}` },
-    el('p', { class: 'sobre', text: `${NOMBRE_DIA[estado.dia]} se puede remar${cuidado ? ' con cuidado' : ''}` }),
+    el('p', { class: 'sobre', text: `${NOMBRE_DIA[estado.dia]} ${perfil().textos.puede}${cuidado ? ' con cuidado' : ''}` }),
     el('h2', { text: `${mejor.playa.nombre}, de ${mejor.bloque.desde} a ${mejor.bloque.hasta} h` }));
 }
 
@@ -496,7 +565,7 @@ function detallePlaya(r) {
   if (!olas.length) return {};
   const viento = Math.max(...base.map((h) => h.dato.vientoKmh ?? 0));
   const rafaga = Math.max(...base.map((h) => h.dato.rafagaKmh ?? h.dato.vientoKmh ?? 0));
-  return { ola: `${num1(olas.reduce((a, b) => a + b, 0) / olas.length)} m`, viento: `${Math.round(viento)} km/h`, rafaga: `${Math.round(rafaga)} km/h` };
+  return { ola: `${num1(olas.reduce((a, b) => a + b, 0) / olas.length)} m`, viento: conUnidad(viento), rafaga: conUnidad(rafaga) };
 }
 
 // Nivel del DHN en una palabra (Normal / Leve / Medio / Alto) con su color.
@@ -525,15 +594,16 @@ function fichaTemperatura() {
 function resumenParaCompartir(resultados, oleaje) {
   const dia = estadoDia(resultados);
   const quien = NOMBRE_DIA[estado.dia];
+  const { textos, id, etiqueta } = perfil();
   const titular = dia.tipo === 'mejor'
-    ? (dia.mejor.color === 'verde' ? `${quien} sí\nse rema` : `${quien} se rema\ncon cuidado`)
-    : dia.tipo === 'sin-horas' ? `${quien} ya no\nquedan horas` : `${quien} no\nconviene remar`;
+    ? `${quien} ${dia.mejor.color === 'verde' ? textos.si : textos.conCuidado}`
+    : dia.tipo === 'sin-horas' ? `${quien} ya no\nquedan horas` : `${quien} ${textos.no}`;
   // En la imagen el color ya dice apto / con cuidado / no apto: el estado va corto (horario o una palabra).
   const estadoPlaya = (r) => {
     if (r.estado === 'sin-mar') return { color: 'gris', estado: 'Sin datos' };
     if (r.bloque) return { color: r.color, estado: `${r.bloque.desde}–${r.bloque.hasta} h` };
     if (r.estado !== 'ok') return { color: 'gris', estado: ETIQUETA_ESTADO[r.estado] };
-    const d = r.grado ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
+    const d = r.grado || !perfil().escalaMar ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
     return { color: d.color, estado: ETIQUETA_OCEANO[d.color] ?? d.chip };
   };
   const playas = resultados.map((r) => ({ nombre: r.playa.nombre, ...estadoPlaya(r), ...(r.estado === 'sin-mar' ? {} : detallePlaya(r)) }));
@@ -547,7 +617,10 @@ function resumenParaCompartir(resultados, oleaje) {
     mar: fichaTemperatura(),
     playas,
     luna: { nombre: FASES[indiceFase(p)], p },
-    url: location.origin,
+    // SUP es el deporte por defecto: su mensaje no lo nombra.
+    ...(id === 'sup' ? {} : { deporte: etiqueta }),
+    // El enlace dice siempre el deporte: sin él, quien lo abre vería el último que usó.
+    url: `${location.origin}/#${id}`,
     firma: { texto: estado.config.firma?.texto ?? 'Soluciones: Automatizate 360', url: estado.config.firma?.url || null },
   };
 }
@@ -562,7 +635,7 @@ function compartirDia(resultados, oleaje) {
     Promise.all(['700 100px "Space Grotesk"', '400 40px Inter', '700 40px Inter'].map((f) => document.fonts.load(f)))
       .then(() => dibujarTarjeta(lienzo, datos)).catch(() => {});
   }
-  const nombreArchivo = `boletin-olas-${fechaDelDia(estado.dia)}.png`;
+  const nombreArchivo = `boletin-olas-${estado.deporte}-${fechaDelDia(estado.dia)}.png`;
   const conImagen = (fn) => lienzo.toBlob((blob) => blob && fn(blob), 'image/png');
   const whatsapp = el('a', { class: 'boton-oceano verde', href: enlaceWhatsapp(datos), target: '_blank', rel: 'noopener noreferrer', text: 'WhatsApp' });
   whatsapp.addEventListener('click', (e) => {
@@ -588,7 +661,7 @@ function compartirDia(resultados, oleaje) {
   }));
   return el('section', { class: 'compartir' },
     el('h2', { text: 'Comparte el día' }),
-    el('p', { class: 'compartir-sub', text: 'Imagen en formato historia, lista para tu grupo de remo' }),
+    el('p', { class: 'compartir-sub', text: `Imagen en formato historia, lista para tu ${perfil().textos.grupo}` }),
     lienzo,
     el('div', { class: 'compartir-botones' }, whatsapp, guardar));
 }
@@ -708,21 +781,58 @@ function pestanas() {
   }));
 }
 
+function reiniciarPanel() {
+  Object.assign(estado, { selector: false, editando: false, consulta: '', cerca: null, mensajeSelector: '' });
+}
+
+// Muestra el deporte abierto; solo vuelve a pedir datos si su lista tiene una playa sin cargar.
+function mostrarDeporte() {
+  if (faltanDatos()) {
+    iniciar().catch(mostrarError);
+    return;
+  }
+  aplicarDeporte();
+  pintar();
+}
+
+function cambiarDeporte(id) {
+  estado.deporte = id;
+  guardarDeporte(almacen(), id);
+  reiniciarPanel();
+  if (estado.config) mostrarDeporte();
+}
+
+function pestanasDeporte() {
+  return el('nav', { class: 'deportes', 'aria-label': 'Deporte' }, IDS.map((id) => {
+    const b = el('button', { type: 'button', text: DEPORTES[id].etiqueta, 'aria-pressed': String(id === estado.deporte), 'data-foco': `deporte-${id}` });
+    b.addEventListener('click', () => {
+      // replaceState: el enlace queda listo para compartir sin llenar el historial.
+      history.replaceState(null, '', `#${id}`);
+      cambiarDeporte(id);
+    });
+    return b;
+  }));
+}
+
 function mejorOpcion(resultados) {
   const dia = estadoDia(resultados);
   if (dia.tipo === 'sin-mar') {
     return el('section', { class: 'mejor ninguna' }, el('h2', { text: 'No pude obtener el mar ahora' }), el('p', { text: 'No hay semáforo sin datos de oleaje y viento. Reintenta en unos minutos.' }));
   }
   if (dia.tipo === 'sin-horas') {
-    return el('section', { class: 'mejor sin-horas' }, el('h2', { text: 'Ya no quedan horas suficientes hoy' }), el('p', { text: `La ventana de remo es de ${estado.config.ventana.horaInicio} a ${estado.config.ventana.horaFin} h y hacen falta al menos 2 horas seguidas. Mira Mañana. Abajo ves cómo estuvo el mar hoy.` }));
+    const queda = ' y hacen falta al menos 2 horas seguidas. Mira Mañana. Abajo ves cómo estuvo el mar hoy.';
+    const ventana = perfil().id === 'sup'
+      ? `La ventana de remo es de ${estado.config.ventana.horaInicio} a ${estado.config.ventana.horaFin} h`
+      : `La ventana ${perfil().textos.ventana} es de ${estado.config.ventana.horaInicio} a ${estado.config.ventana.horaFin} h`;
+    return el('section', { class: 'mejor sin-horas' }, el('h2', { text: 'Ya no quedan horas suficientes hoy' }), el('p', { text: `${ventana}${queda}` }));
   }
   if (dia.tipo === 'ninguna') {
     // Sin bloque apto no se "juzga": se describe el mar con la escala de colores y se explica la causa.
     // Con olas bajas pero viento o ráfagas que lo impiden, el titular dice la causa y usa su color.
-    const d = dia.grado ? describirSinBloque(dia.grado, dia.limitante) : { color: 'rojo', titulo: 'Sin bloque apto' };
+    const d = dia.grado || !perfil().escalaMar ? describirSinBloque(dia.grado, dia.limitante) : { color: 'rojo', titulo: 'Sin bloque apto' };
     return el('section', { class: `mejor ${d.color}` },
       el('h2', { text: `${SIMBOLO[d.color]} ${d.titulo}` }),
-      el('p', { text: dia.causa ?? 'No hay un bloque de 2 horas o más para remar en mar calmo.' }));
+      el('p', { text: dia.causa ?? `No hay un bloque de 2 horas o más ${perfil().textos.bloque}.` }));
   }
   const mejor = dia.mejor;
   return el('section', { class: `mejor ${mejor.color}` },
@@ -737,7 +847,7 @@ function chipDePlaya(r) {
     const prefijo = esOceano() ? ETIQUETA_OCEANO[r.color] : SIMBOLO[r.color];
     return el('span', { class: `chip ${r.color}`, text: `${prefijo} ${r.bloque.desde}–${r.bloque.hasta} h` });
   }
-  const d = r.grado ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
+  const d = r.grado || !perfil().escalaMar ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
   return el('span', { class: `chip ${d.color}`, text: `${SIMBOLO[d.color]} ${d.chip}` });
 }
 
@@ -772,11 +882,20 @@ function notaViento(r) {
   return `El viento y las ráfagas son del modelo, de una celda a varios km. Registra cómo estaba el viento en 3 salidas para corregirlos: llevas ${salidasPlaya}.`;
 }
 
+// Nado usa los factores de la zona de remo, pero los registros se hacen en SUP.
+const dondeRegistrar = () => (perfil().registro ? '' : ' Los registros se hacen en la pestaña Paddle/kayak.');
+
+// Surf: avisa cuando alguna hora no tiene periodo pico y se está usando el promedio.
+function notaPeriodo(r) {
+  if (perfil().reglas.ola !== 'rango' || !r.horasDia.some((h) => h.dato.tpPico === null)) return null;
+  return el('p', { class: 'nota', text: 'Sin periodo pico para esta playa en algunas horas: se usa el promedio, que sale más corto.' });
+}
+
 function notaExposicion(r) {
   const exposiciones = r.horas.map((h) => h.dato.exposicion).filter(Boolean);
   if (!exposiciones.length) return null;
   const minima = Math.min(...exposiciones);
-  return el('p', { class: 'nota gris', text: `La ola llega de costado o de espaldas a esta playa: cuenta como ${Math.round(minima * 100)} % de la del modelo (además del factor).` });
+  return el('p', { class: 'nota gris', text: `La ola llega de costado o de espaldas a esta playa: cuenta como ${Math.round(minima * 100)} % de la del modelo${perfil().factoresZona ? ' (además del factor)' : ''}.` });
 }
 
 function lineaMareas(r) {
@@ -815,7 +934,7 @@ function filaRegistro(r, ya, campo, titulo, opciones, actual) {
 }
 
 function bloqueRegistro(r) {
-  if (estado.dia !== 0) return null;
+  if (estado.dia !== 0 || !perfil().registro) return null;
   const hoy = fechaDelDia(0);
   const ya = estado.salidas.find((s) => s.playaId === r.playa.id && s.fecha === hoy);
   return el('div', { class: 'registro' },
@@ -825,12 +944,15 @@ function bloqueRegistro(r) {
 
 // Avisos de la ficha de una playa: ola sin ajustar y ubicación u orientación sin confirmar.
 function avisosFicha(r) {
-  const sinCalibrar = r.playa.factorOla === undefined && !r.aprendido;
+  const sinCalibrar = perfil().factoresZona && r.playa.factorOla === undefined && !r.aprendido;
   if (!sinCalibrar && r.playa.verificada) return null;
   return el('p', { class: 'ficha-avisos' },
     sinCalibrar ? el('span', { class: 'sin-calibrar', text: 'Sin calibrar' }) : null,
-    r.playa.verificada ? null : el('small', { class: 'gris', text: 'Ubicación y orientación sin verificar por remeros de la zona' }));
+    r.playa.verificada ? null : el('small', { class: 'gris', text: 'Ubicación y orientación sin verificar en la zona: "de tierra" puede estar mal' }));
 }
+
+// Surf mira el periodo pico; los demás, el promedio.
+const periodoDe = (h) => (perfil().reglas.ola === 'rango' ? h.dato.tpPico ?? h.dato.tp : h.dato.tp);
 
 function tarjeta(r, oleaje) {
   if (r.estado === 'sin-mar') {
@@ -839,23 +961,24 @@ function tarjeta(r, oleaje) {
   const cabecera = el('div', { class: 'cabecera' },
     el('span', { class: 'nombre', text: r.playa.nombre }, nivelDePlaya(r.playa, oleaje)),
     chipDePlaya(r));
-  const resumen = el('summary', { text: 'Detalle por hora y registro' });
+  const resumen = el('summary', { text: perfil().registro ? 'Detalle por hora y registro' : 'Detalle por hora' });
   const horasTabla = r.horas.length ? r.horas : r.horasDia;
   const filas = horasTabla.map((h) => el('tr', { class: h.color },
     el('td', { text: `${String(Number(h.hora.slice(11, 13)))} h` }),
     el('td', {},
       h.dato.hs === null ? '—' : `${num1(h.dato.hs)} m`,
       h.dato.hsModelo ? el('small', { class: 'gris', text: ` (modelo ${num1(h.dato.hsModelo)})` }) : null),
-    el('td', { text: h.dato.tp === null ? '—' : `${num1(h.dato.tp)} s` }),
+    el('td', { text: periodoDe(h) === null ? '—' : `${num1(periodoDe(h))} s` }),
     el('td', {},
-      h.dato.vientoKmh === null ? '—' : `${Math.round(h.dato.vientoKmh)} km/h`,
-      h.dato.vientoModelo !== undefined ? el('small', { class: 'gris', text: ` (modelo ${Math.round(h.dato.vientoModelo)})` }) : null,
-      typeof h.dato.rafagaKmh === 'number' ? el('small', { class: 'gris', text: ` ráf. ${Math.round(h.dato.rafagaKmh)}${h.dato.rafagaModelo !== undefined ? ` (${Math.round(h.dato.rafagaModelo)})` : ''}` }) : null),
+      h.dato.vientoKmh === null ? '—' : conUnidad(h.dato.vientoKmh),
+      h.dato.vientoModelo !== undefined ? el('small', { class: 'gris', text: ` (modelo ${vel(h.dato.vientoModelo)})` }) : null,
+      typeof h.dato.rafagaKmh === 'number' ? el('small', { class: 'gris', text: ` ráf. ${vel(h.dato.rafagaKmh)}${h.dato.rafagaModelo !== undefined ? ` (${vel(h.dato.rafagaModelo)})` : ''}` }) : null),
     el('td', { text: `${SIMBOLO[h.color]} ${motivoHora(h) || 'Verde'}` })));
   const detalles = el('details', estado.abiertas.has(r.playa.id) ? { open: '' } : {}, resumen,
     el('p', { class: 'motivo', text: r.motivo }),
-    el('p', { class: 'nota gris', text: notaFactor(r) }),
-    el('p', { class: 'nota gris', text: notaViento(r) }),
+    perfil().factoresZona ? el('p', { class: 'nota gris', text: `${notaFactor(r)}${dondeRegistrar()}` }) : null,
+    perfil().factoresZona ? el('p', { class: 'nota gris', text: `${notaViento(r)}${dondeRegistrar()}` }) : null,
+    notaPeriodo(r),
     notaExposicion(r),
     ...r.notas.map((n) => el('p', { class: 'nota', text: n })),
     lineaMareas(r),
@@ -882,10 +1005,19 @@ function climaDelDia(horasDia) {
   return { horasSol, etiqueta, color, min: Math.min(...temps), max: Math.max(...temps) };
 }
 
+const CARDINALES = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+// De dónde viene el viento, promediando las direcciones como vectores (350° y 10° dan norte, no sur).
+function direccionMedia(horas) {
+  const rumbos = horas.map((h) => h.dato.dirViento).filter((v) => typeof v === 'number').map((g) => (g * Math.PI) / 180);
+  if (!rumbos.length) return null;
+  const grados = (Math.atan2(rumbos.reduce((s, a) => s + Math.sin(a), 0), rumbos.reduce((s, a) => s + Math.cos(a), 0)) * 180) / Math.PI;
+  return (grados + 360) % 360;
+}
+
 // Lo esencial de la playa de un vistazo: tres cifras y la evolución hora a hora (semáforo, olas y viento).
 function panelGrafico(r) {
   const { config } = estado;
-  const u = config.umbrales;
+  const u = umbrales();
   // Cuando ya pasó la ventana de remo no quedan horas por evaluar: se muestran las condiciones de todo el día.
   const terminado = r.horas.length === 0 && r.horasDia.length > 0;
   const base = terminado ? r.horasDia : r.horas;
@@ -898,10 +1030,44 @@ function panelGrafico(r) {
   const cifra = (valor, unidad, etiqueta, color) => el('div', { class: `cifra ${color}` },
     el('span', { class: 'valor' }, valor, el('small', { text: ` ${unidad}` })),
     el('span', { class: 'etiqueta', text: etiqueta }));
-  const cifras = el('div', { class: 'cifras' },
-    cifra(num1(hsMedia), 'm', `Ola · ${ETIQUETA_GRADO[grado].replace('Mar ', '').toLowerCase()}`, COLOR_GRADO[grado]),
-    cifra(String(Math.round(vientoMax)), 'km/h', 'Viento máx.', colorViento(vientoMax, u)),
-    cifra(String(Math.round(rafagaMax)), 'km/h', 'Ráfaga máx.', colorRafaga(rafagaMax, u).color));
+  const { escalaMar, reglas } = perfil();
+  const direccion = direccionMedia(base);
+  const deTierra = direccion !== null && esTerral(direccion, u, r.playa.orientacion);
+  const colorDe = (factor) => colorSegunPerfil(perfil(), base, [factor]);
+  const cifraOla = () => cifra(num1(hsMedia), 'm', 'Ola media', colorDe('altura'));
+  const cifraViento = (etiqueta) => cifra(vel(vientoMax), unidadVel(), etiqueta, colorDe('viento'));
+  let tres;
+  if (escalaMar) {
+    tres = [
+      cifra(num1(hsMedia), 'm', `Ola · ${ETIQUETA_GRADO[grado].replace('Mar ', '').toLowerCase()}`,
+        colorSegunPerfil(perfil(), base, ['altura'], COLOR_GRADO[grado])),
+      cifra(vel(vientoMax), unidadVel(), 'Viento máx.', colorSegunPerfil(perfil(), base, ['viento'], colorViento(vientoMax, u))),
+      cifra(vel(rafagaMax), unidadVel(), 'Ráfaga máx.', colorSegunPerfil(perfil(), base, ['rafagas'], colorRafaga(rafagaMax, u).color)),
+    ];
+  } else if (reglas.ola === 'rango') {
+    const periodos = base.map(periodoDe).filter((v) => typeof v === 'number');
+    tres = [
+      cifraOla(),
+      cifra(periodos.length ? num1(periodos.reduce((a, b) => a + b, 0) / periodos.length) : '—', 's',
+        base.every((h) => typeof h.dato.tpPico === 'number') ? 'Periodo pico' : 'Periodo', colorDe('periodo')),
+      cifraViento(deTierra ? 'Viento máx. · de tierra' : 'Viento máx.'),
+    ];
+  } else if (reglas.viento === 'rango') {
+    tres = [
+      cifraViento('Viento máx.'),
+      cifra(vel(rafagaMax), unidadVel(), 'Ráfaga máx.', colorDe('rafagas')),
+      cifra(direccion === null ? '—' : CARDINALES[Math.round(direccion / 45) % 8], '', deTierra ? 'Viene de tierra' : 'Dirección',
+        deTierra ? 'rojo' : 'neutro'),
+    ];
+  } else {
+    const bajas = r.mareas.filter((m) => m.tipo === 'bajamar').map((m) => m.hora);
+    tres = [
+      cifraOla(),
+      cifraViento('Viento máx.'),
+      cifra(bajas.length ? bajas.join(' y ') : '—', 'h', 'Marea baja', colorDe('marea')),
+    ];
+  }
+  const cifras = el('div', { class: 'cifras' }, tres);
   const clima = climaDelDia(r.horasDia);
   const cifrasClima = clima && el('div', { class: 'cifras clima' },
     cifra(String(Math.round(clima.horasSol * 10) / 10).replace('.', ','), 'h', `Sol directo · ${clima.etiqueta}`, clima.color),
@@ -916,15 +1082,22 @@ function panelGrafico(r) {
     el('div', { class: 'columnas' }, horas.map((h) => celda(h, porHora.get(h)))));
   const pasada = (d) => (estado.dia === 0 && !terminado && d && d.hora.slice(0, 13) < ahoraH ? ' pasada' : '');
   const semaforo = fila('Apto', (h, d) => el('span', { class: `celda ${d ? d.color : 'gris'}${pasada(d)}`, title: d ? motivoHora(d) || 'Verde' : 'Sin datos' }));
-  const olas = fila('Ola (m)', (h, d) => el('span', { class: 'col' },
+  // Surf y kite llegan a olas y vientos mayores: sus barras tienen más recorrido.
+  const colorOla = (d) => colorSegunPerfil(perfil(), [d], ['altura'], COLOR_GRADO[gradoMar(d.dato.hs, u)]);
+  const olas = reglas.ola === null ? null : fila('Ola (m)', (h, d) => el('span', { class: 'col' },
     d && typeof d.dato.hs === 'number'
-      ? el('span', { class: `barra ${COLOR_GRADO[gradoMar(d.dato.hs, u)]}${pasada(d)}`, alto: pct(d.dato.hs, 2), title: `${num1(d.dato.hs)} m` })
+      ? el('span', { class: `barra ${colorOla(d)}${pasada(d)}`, alto: pct(d.dato.hs, reglas.ola === 'rango' ? 3 : 2), title: `${num1(d.dato.hs)} m` })
       : null));
+  // SUP y Nado dibujan la ráfaga (lo que más pesa remando); los demás, el viento sostenido con su color.
   const viento = fila('Viento', (h, d) => {
-    const kmh = d ? (d.dato.rafagaKmh ?? d.dato.vientoKmh) : null;
+    const kmh = d ? (escalaMar ? d.dato.rafagaKmh ?? d.dato.vientoKmh : d.dato.vientoKmh) : null;
     return el('span', { class: 'col' },
       typeof kmh === 'number'
-        ? el('span', { class: `barra ${colorRafaga(kmh, u).color}${pasada(d)}`, alto: pct(kmh, 50), title: `Ráfaga ${Math.round(kmh)} km/h` })
+        ? el('span', {
+          // La barra de Nado mide la ráfaga, pero su color incluye el viento (el de tierra es el peligro).
+          class: `barra ${escalaMar ? colorSegunPerfil(perfil(), [d], ['viento', 'rafagas'], colorRafaga(kmh, u).color) : colorSegunPerfil(perfil(), [d], ['viento'])}${pasada(d)}`,
+          alto: pct(kmh, escalaMar ? 50 : 60), title: `${escalaMar ? 'Ráfaga' : 'Viento'} ${conUnidad(kmh)}`,
+        })
         : null);
   });
   const sol = fila('Sol', (h, d) => el('span', { class: 'col' },
@@ -934,7 +1107,7 @@ function panelGrafico(r) {
   const horasEtiqueta = el('div', { class: 'fila-graf' },
     el('span', { class: 'rotulo' }),
     el('div', { class: 'columnas horas' }, horas.map((h) => el('span', { text: h % 2 === 0 ? String(h) : '' }))));
-  const leyenda = terminado ? el('p', { class: 'gris pequeno', text: 'La ventana de remo de hoy ya terminó: así estuvo el mar durante el día.' })
+  const leyenda = terminado ? el('p', { class: 'gris pequeno', text: `La ventana ${perfil().textos.ventana} de hoy ya terminó: así estuvo el mar durante el día.` })
     : estado.dia === 0 ? el('p', { class: 'gris pequeno', text: 'Las horas ya pasadas aparecen atenuadas.' }) : null;
   return el('div', { class: 'grafico' }, cifras, cifrasClima, semaforo, olas, viento, clima ? sol : null, horasEtiqueta, leyenda);
 }
@@ -962,6 +1135,7 @@ async function importarSalidas(archivo) {
 }
 
 function panelSalidas() {
+  if (!perfil().registro) return null;
   const exportar = el('button', { type: 'button', text: 'Exportar' });
   exportar.addEventListener('click', exportarSalidas);
   const entrada = el('input', { type: 'file', accept: 'application/json,.json', class: 'oculto' });
@@ -1062,6 +1236,12 @@ iniciar().catch(mostrarError);
 
 // Service worker: abrir al instante y sin conexión (ver sw.js). Si el navegador no lo admite, no pasa nada.
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+
+// Enlace de un deporte abierto o escrito con la página ya cargada. Otros anclajes (#top) no cambian nada.
+window.addEventListener('hashchange', () => {
+  const id = deporteDeHash(location.hash);
+  if (id && id !== estado.deporte) cambiarDeporte(id);
+});
 
 // Cambio de tema desde el botón de la cabecera (tema.js): solo se vuelve a pintar.
 document.addEventListener('cambio-tema', () => { if (estado.config) pintar(); });

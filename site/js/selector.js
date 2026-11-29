@@ -79,7 +79,7 @@ export function panelSelector({
 
   return el('section', { class: 'selector', 'aria-label': 'Mis playas' },
     el('h2', { text: ids.length ? 'Mis playas' : 'Agrega tu playa' }),
-    ids.length ? el('ul', { class: 'sel-elegidas' }, elegidas) : el('p', { class: 'gris', text: `Elige hasta ${MAX_PLAYAS} playas donde remas. Quedan guardadas en este celular.` }),
+    ids.length ? el('ul', { class: 'sel-elegidas' }, elegidas) : el('p', { class: 'gris', text: `Elige hasta ${MAX_PLAYAS} playas donde sales al mar. Quedan guardadas en este celular.` }),
     ids.length || hayCargadas ? boton('Listo', 'Listo: ver mis playas', 'listo', alCerrar) : null,
     el('h3', { class: 'sel-titulo', text: 'Agregar playa' }),
     lleno ? el('p', { class: 'nota', role: 'status', text: `Máximo ${MAX_PLAYAS} playas: quita una para agregar otra.` }) : null,

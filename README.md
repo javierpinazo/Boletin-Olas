@@ -1,16 +1,40 @@
 # Boletín Olas
 
-¿Es buen día para remar en mar calmo? Cada remero elige sus playas de un catálogo del litoral peruano.
+Semáforo de mar y viento para deportes acuáticos en el Perú. Cada persona elige su deporte y sus playas de un catálogo del
+litoral peruano.
 
 - **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y consulta oleaje y viento por playa en Open-Meteo (en vivo, desde el navegador). Muestra un semáforo por playa y por hora (06–19 h).
-- **Diseño:** `docs/superpowers/specs/2026-10-09-boletin-olas-design.md`
-- **Umbrales:** `site/config.json` (umbrales del semáforo, ráfagas, ventana y grifos).
+- **Diseño:** `docs/superpowers/specs/2026-10-09-boletin-olas-design.md` y, para los deportes,
+  `docs/superpowers/specs/2026-11-29-multideporte-design.md`
+- **Umbrales por deporte:** `site/js/sports.js`. **Lo común** (ventana, DHN, exposición de la ola, grifos):
+  `site/config.json` (sus umbrales del semáforo solo quedan para la versión anterior en la caché de un celular).
 - **Playas:** `site/playas.json` (catálogo y zonas de temperatura del mar).
+
+## Deportes
+
+| Pestaña | Enlace | Qué mira |
+|---|---|---|
+| Paddle/kayak (por defecto) | `/#sup` | ola, periodo, viento, ráfagas |
+| Surf | `/#surf` | ola entre 1 y 2,5 m, periodo pico, viento flojo o de tierra |
+| Viento (kite, windsurf, wing) | `/#viento` | viento de 14 a 25 nudos, ráfagas, nunca de tierra |
+| Buceo, snorkel y pesca | `/#buceo` | ola baja, cercanía a la marea baja, viento |
+| Nado en mar abierto | `/#nado` | ola, periodo, viento, ráfagas |
+
+El tsunami y el aviso del DHN valen para todos. La última pestaña usada queda guardada en el navegador.
+
+**Límites conocidos:**
+- Los umbrales marcados `// propuesto: calibrar` en `sports.js` no se han probado en el agua.
+- Surf, Viento y Buceo usan la ola y el viento del modelo sin los factores de la zona de remo (solo la orientación).
+- La ola es de mar afuera, no la altura de la rompiente. La marea es de modelo.
+- No hay datos de visibilidad, corrientes ni calidad sanitaria del agua.
+- "De tierra" depende de la orientación de la playa, estimada en las no verificadas.
+- Algunas playas no tienen periodo pico (ECMWF); surf usa ahí el promedio y lo avisa.
 
 ## Catálogo y "Mis playas"
 
-- Quien no ha elegido ve las 4 de Lima y Callao, con un aviso para elegir las suyas.
-- Cada remero elige hasta 6 playas (por nombre, región o "Cerca de mí"). Quedan en su navegador; su ubicación no se
+- Cada deporte tiene su propia lista. Quien no ha elegido ve las sugeridas en Lima y Callao para ese deporte
+  (campo `playas` en `site/js/sports.js`; Paddle conserva las 4 de siempre).
+- En cada deporte se eligen hasta 6 playas (por nombre, región o "Cerca de mí"). Quedan en su navegador; su ubicación no se
   guarda ni se envía.
 - **Agregar una playa:** añádela en `site/playas.json` (de norte a sur) con `id` nuevo, `region`, coordenadas en la
   orilla, `orientacion` (grados hacia donde mira el mar), `zonaTemp` y `verificada: false`. Si queda al norte de

@@ -1,4 +1,5 @@
 import { LUGARES } from './lugares.js';
+import { DEPORTES, aNudos } from './sports.js';
 
 export const VERDE = 'verde';
 export const AMARILLO = 'amarillo';
@@ -9,12 +10,53 @@ export const peor = (a, b) => (ORDEN[a] >= ORDEN[b] ? a : b);
 
 const f1 = (n) => String(Math.round(n * 10) / 10).replace('.', ',');
 
+// Velocidad en la unidad del perfil; por dentro todo está en km/h.
+// En nudos con un decimal: los límites se comparan así, y redondear a entero mostraría "14 nudos, falta viento".
+export const numeroVelocidad = (kmh, unidad) => (unidad === 'kn' ? f1(aNudos(kmh)) : String(Math.round(kmh)));
+const velocidad = (kmh, unidad) => `${numeroVelocidad(kmh, unidad)} ${unidad === 'kn' ? 'nudos' : 'km/h'}`;
+const tresColores = (valor, limites) => (valor <= limites.verde ? VERDE : valor <= limites.amarillo ? AMARILLO : ROJO);
+
 // ---------- Factores por hora ----------
 
 export function colorAltura(hs, u) {
   if (hs <= u.altura.verde) return { color: VERDE, texto: `Olas de ${f1(hs)} m` };
-  if (hs <= u.altura.amarillo) return { color: AMARILLO, texto: `Olas de ${f1(hs)} m, algo altas` };
-  return { color: ROJO, texto: `Olas de ${f1(hs)} m, demasiado altas` };
+  if (hs <= u.altura.amarillo) return { color: AMARILLO, texto: `Olas de ${f1(hs)} m, algo altas`, corto: 'Mucha ola' };
+  return { color: ROJO, texto: `Olas de ${f1(hs)} m, demasiado altas`, corto: 'Mucha ola' };
+}
+
+// Surf: la ola tiene que estar dentro de un rango; fuera de él puede faltar o sobrar.
+export function colorOlaSurf(hs, u) {
+  const { verde, amarillo } = u.olaSurf;
+  const texto = `Olas de ${f1(hs)} m`;
+  if (hs >= verde[0] && hs <= verde[1]) return { color: VERDE, texto };
+  const color = hs >= amarillo[0] && hs <= amarillo[1] ? AMARILLO : ROJO;
+  if (hs < verde[0]) return { color, texto: `${texto}, ${color === ROJO ? 'muy ' : ''}poca ola`, corto: 'Poca ola' };
+  return { color, texto: `${texto}, ${color === ROJO ? 'demasiado ' : ''}grandes`, corto: 'Mucha ola' };
+}
+
+// Surf: periodo pico; donde el modelo no lo da se usa el promedio, que sale más corto (más exigente).
+export function colorPeriodoSurf(dato, u) {
+  const conPico = !sinDato(dato.tpPico);
+  const tp = conPico ? dato.tpPico : dato.tp;
+  const texto = conPico ? `Periodo pico de ${f1(tp)} s` : `Periodo de ${f1(tp)} s (promedio, sin dato pico)`;
+  if (tp > u.periodoPico.verde) return { color: VERDE, texto };
+  return { color: AMARILLO, texto: `${texto}, corto`, corto: 'Periodo corto' };
+}
+
+// Buceo, snorkel y pesca: cuanta menos ola, mejor.
+export function colorOlaMaxima(hs, u) {
+  const texto = `Olas de ${f1(hs)} m`;
+  if (hs < u.olaMaxima.verde) return { color: VERDE, texto };
+  if (hs <= u.olaMaxima.amarillo) return { color: AMARILLO, texto: `${texto}, algo altas`, corto: 'Mucha ola' };
+  return { color: ROJO, texto: `${texto}, demasiado altas`, corto: 'Mucha ola' };
+}
+
+export function colorMarea(hora, mareas, u) {
+  const bajas = (mareas ?? []).filter((m) => m.tipo === 'bajamar');
+  if (!bajas.length) return { color: AMARILLO, texto: 'Sin dato de marea para esta hora', corto: 'Sin datos' };
+  const cerca = bajas.find((m) => Math.abs(hora - m.hora) <= u.marea.horas);
+  if (cerca) return { color: VERDE, texto: `Cerca de la bajamar de las ${cerca.hora} h` };
+  return { color: AMARILLO, texto: 'Lejos de la marea baja', corto: 'Lejos de marea baja' };
 }
 
 // Escala descriptiva del mar por altura de ola. El rojo queda reservado para lo muy alto (más de
@@ -36,9 +78,9 @@ export function colorPeriodo(tp, hs, u) {
   const p = u.periodo;
   if (hs <= p.calmoHs) return { color: VERDE, texto: `Periodo de ${f1(tp)} s` };
   if (tp > p.amarillo && hs > p.rojoHs) {
-    return { color: ROJO, texto: `Mar de fondo largo (${f1(tp)} s) con rompiente fuerte en orilla` };
+    return { color: ROJO, texto: `Mar de fondo largo (${f1(tp)} s) con rompiente fuerte en orilla`, corto: 'Periodo largo' };
   }
-  if (tp > p.verde) return { color: AMARILLO, texto: `Periodo largo (${f1(tp)} s), rompiente en orilla` };
+  if (tp > p.verde) return { color: AMARILLO, texto: `Periodo largo (${f1(tp)} s), rompiente en orilla`, corto: 'Periodo largo' };
   return { color: VERDE, texto: `Periodo de ${f1(tp)} s` };
 }
 
@@ -65,27 +107,61 @@ export function factorExposicion(dirOla, orientacion, u) {
   return u.exposicionOla.find((t) => d <= t.hasta)?.factor ?? 1;
 }
 
-export function colorRafaga(kmh, u) {
-  const texto = `Ráfagas de ${Math.round(kmh)} km/h`;
-  if (kmh <= u.rafagas.verde) return { color: VERDE, texto };
-  if (kmh <= u.rafagas.amarillo) return { color: AMARILLO, texto };
-  return { color: ROJO, texto: `${texto}, peligrosas` };
+export function colorRafaga(kmh, u, unidad) {
+  const texto = `Ráfagas de ${velocidad(kmh, unidad)}`;
+  const color = tresColores(kmh, u.rafagas);
+  if (color === VERDE) return { color, texto };
+  return { color, texto: color === ROJO ? `${texto}, peligrosas` : texto, corto: 'Ráfagas fuertes' };
 }
 
-export function colorViento(kmh, dirViento, u, orientacion) {
-  const general =
-    kmh <= u.viento.verde ? VERDE : kmh <= u.viento.amarillo ? AMARILLO : ROJO;
-  let color = general;
-  let texto = `Viento de ${Math.round(kmh)} km/h`;
+export function colorViento(kmh, dirViento, u, orientacion, unidad) {
+  let color = tresColores(kmh, u.viento);
+  let texto = `Viento de ${velocidad(kmh, unidad)}`;
+  let corto = 'Mucho viento';
   if (esTerral(dirViento, u, orientacion)) {
-    const t = u.terral;
-    const colorTerral = kmh <= t.verde ? VERDE : kmh <= t.amarillo ? AMARILLO : ROJO;
+    const colorTerral = tresColores(kmh, u.terral);
     if (ORDEN[colorTerral] > ORDEN[color]) color = colorTerral;
-    if (colorTerral !== VERDE) texto = `Viento terral de ${Math.round(kmh)} km/h (empuja mar adentro)`;
-  } else if (general !== VERDE) {
-    texto = `Viento de ${Math.round(kmh)} km/h`;
+    if (colorTerral !== VERDE) {
+      texto = `Viento terral de ${velocidad(kmh, unidad)} (empuja mar adentro)`;
+      corto = 'Viento de tierra';
+    }
   }
-  return { color, texto };
+  return color === VERDE ? { color, texto } : { color, texto, corto };
+}
+
+// Surf: el viento de tierra ordena la ola y se tolera más fuerte que el de otros lados.
+export function colorVientoSurf(kmh, dirViento, u, orientacion) {
+  const deTierra = esTerral(dirViento, u, orientacion);
+  const color = tresColores(aNudos(kmh), deTierra ? u.offshore.tierra : u.offshore.otro);
+  const texto = `Viento ${deTierra ? 'de tierra ' : ''}de ${velocidad(kmh, 'kn')}`;
+  return color === VERDE ? { color, texto } : { color, texto, corto: 'Mucho viento' };
+}
+
+// Kite, windsurf y wing: hace falta viento dentro de un rango, y nunca de tierra (aleja de la orilla).
+export function colorVientoRango(kmh, dirViento, u, orientacion) {
+  if (esTerral(dirViento, u, orientacion)) {
+    return { color: ROJO, texto: `Viento de tierra de ${velocidad(kmh, 'kn')} (aleja de la orilla)`, corto: 'Viento de tierra' };
+  }
+  const nudos = aNudos(kmh);
+  const texto = `Viento de ${velocidad(kmh, 'kn')}`;
+  const { verde, amarillo } = u.rangoViento;
+  if (nudos >= verde[0] && nudos <= verde[1]) return { color: VERDE, texto };
+  const color = nudos >= amarillo[0] && nudos <= amarillo[1] ? AMARILLO : ROJO;
+  const falta = nudos < verde[0];
+  return { color, texto: `${texto}, ${falta ? 'falta viento' : 'demasiado fuerte'}`, corto: falta ? 'Falta viento' : 'Mucho viento' };
+}
+
+// Ráfagas para deportes de viento: pesan su fuerza y cuánto se despegan del viento sostenido.
+export function colorRafagaProporcion(rafagaKmh, vientoKmh, u) {
+  const rafaga = aNudos(rafagaKmh);
+  const viento = aNudos(vientoKmh);
+  const texto = `Ráfagas de ${velocidad(rafagaKmh, 'kn')}`;
+  const porMaximo = tresColores(rafaga, u.rafagaMax);
+  const porProporcion = viento < u.proporcion.desde ? VERDE : tresColores(rafaga / viento, u.proporcion);
+  const color = peor(porMaximo, porProporcion);
+  if (color === VERDE) return { color, texto };
+  const detalle = ORDEN[porProporcion] >= ORDEN[porMaximo] ? 'muy irregulares frente al viento' : 'peligrosas';
+  return { color, texto: `${texto}, ${detalle}`, corto: 'Ráfagas fuertes' };
 }
 
 const NIVEL_A_COLOR = { normal: VERDE, ligero: VERDE, moderado: AMARILLO, fuerte: ROJO, 'muy fuerte': ROJO };
@@ -143,36 +219,71 @@ export function estadoDhn(dhn, ahoraMs, u) {
 
 const sinDato = (n) => n === null || n === undefined || Number.isNaN(n);
 
+// Cada regla devuelve las razones de la hora según el perfil; un dato que el perfil no usa no cuenta.
+const faltante = (factor, texto) => ({ factor, color: AMARILLO, texto, corto: 'Sin datos' });
+
+function razonesOla(dato, perfil, u) {
+  const regla = perfil.reglas.ola;
+  if (!regla) return [];
+  if (sinDato(dato.hs) || (regla === 'calma' && sinDato(dato.tp))) {
+    return [faltante('oleaje', 'Sin dato de oleaje para esta hora')];
+  }
+  if (regla === 'maxima') return [{ factor: 'altura', ...colorOlaMaxima(dato.hs, u) }];
+  if (regla === 'rango') {
+    return [
+      { factor: 'altura', ...colorOlaSurf(dato.hs, u) },
+      sinDato(dato.tpPico) && sinDato(dato.tp)
+        ? faltante('periodo', 'Sin dato de periodo para esta hora')
+        : { factor: 'periodo', ...colorPeriodoSurf(dato, u) },
+    ];
+  }
+  return [{ factor: 'altura', ...colorAltura(dato.hs, u) }, { factor: 'periodo', ...colorPeriodo(dato.tp, dato.hs, u) }];
+}
+
+function razonViento(dato, perfil, u, orientacion) {
+  if (sinDato(dato.vientoKmh) || sinDato(dato.dirViento)) return faltante('viento', 'Sin dato de viento para esta hora');
+  const regla = perfil.reglas.viento;
+  if (regla === 'offshore') return { factor: 'viento', ...colorVientoSurf(dato.vientoKmh, dato.dirViento, u, orientacion) };
+  if (regla === 'rango') return { factor: 'viento', ...colorVientoRango(dato.vientoKmh, dato.dirViento, u, orientacion) };
+  return { factor: 'viento', ...colorViento(dato.vientoKmh, dato.dirViento, u, orientacion, perfil.unidad) };
+}
+
+function razonesRafagas(dato, perfil, u) {
+  const regla = perfil.reglas.rafagas;
+  // En 'limite' las ráfagas solo cuentan si la fuente las trae (el campo existe); si existe pero vino vacío,
+  // amarillo. En 'proporcion' son parte central del perfil: sin ellas, amarillo.
+  if (!regla || (regla === 'limite' && !('rafagaKmh' in dato))) return [];
+  if (sinDato(dato.rafagaKmh)) return [faltante('rafagas', 'Sin dato de ráfagas para esta hora')];
+  if (regla === 'limite') return [{ factor: 'rafagas', ...colorRafaga(dato.rafagaKmh, u, perfil.unidad) }];
+  if (sinDato(dato.vientoKmh)) return [];
+  return [{ factor: 'rafagas', ...colorRafagaProporcion(dato.rafagaKmh, dato.vientoKmh, u) }];
+}
+
 export function evaluarHora(dato, ctx) {
-  const { umbrales: u, nivelDhn, estado, tsunamiAlerta, orientacion } = ctx;
+  const { umbrales: u, nivelDhn, estado, tsunamiAlerta, orientacion, mareas, perfil = DEPORTES.sup } = ctx;
   const razones = [];
   if (tsunamiAlerta) {
-    razones.push({ factor: 'tsunami', color: ROJO, texto: 'Alerta de sismo/tsunami del DHN' });
+    razones.push({ factor: 'tsunami', color: ROJO, texto: 'Alerta de sismo/tsunami del DHN', corto: 'Tsunami' });
   }
-  if (sinDato(dato.hs) || sinDato(dato.tp)) {
-    razones.push({ factor: 'oleaje', color: AMARILLO, texto: 'Sin dato de oleaje para esta hora' });
-  } else {
-    razones.push({ factor: 'altura', ...colorAltura(dato.hs, u) });
-    razones.push({ factor: 'periodo', ...colorPeriodo(dato.tp, dato.hs, u) });
-  }
-  if (sinDato(dato.vientoKmh) || sinDato(dato.dirViento)) {
-    razones.push({ factor: 'viento', color: AMARILLO, texto: 'Sin dato de viento para esta hora' });
-  } else {
-    razones.push({ factor: 'viento', ...colorViento(dato.vientoKmh, dato.dirViento, u, orientacion) });
-  }
-  // Las ráfagas solo cuentan si la fuente las trae (el campo existe); si existe pero vino vacío, amarillo.
-  if ('rafagaKmh' in dato) {
-    razones.push(sinDato(dato.rafagaKmh)
-      ? { factor: 'rafagas', color: AMARILLO, texto: 'Sin dato de ráfagas para esta hora' }
-      : { factor: 'rafagas', ...colorRafaga(dato.rafagaKmh, u) });
-  }
+  razones.push(...razonesOla(dato, perfil, u));
+  razones.push(razonViento(dato, perfil, u, orientacion));
+  razones.push(...razonesRafagas(dato, perfil, u));
+  if (perfil.reglas.marea) razones.push({ factor: 'marea', ...colorMarea(Number(dato.hora.slice(11, 13)), mareas, u) });
   let dhn = colorDhn(nivelDhn);
   if (estado !== 'ok' && dhn.color === VERDE) {
     dhn = { color: AMARILLO, texto: 'Sin aviso DHN reciente, revisa dhn.mil.pe' };
   }
-  razones.push({ factor: 'dhn', ...dhn });
+  razones.push({ factor: 'dhn', ...dhn, corto: 'Aviso DHN' });
   const color = razones.reduce((c, r) => peor(c, r.color), VERDE);
   return { hora: dato.hora, color, razones, dato, nivelDhn };
+}
+
+// Color de una cifra o barra. SUP conserva el de siempre (`clasico`); los demás deportes usan el peor color que esos
+// factores tengan en el semáforo de las horas mostradas, para que nada se vea verde si el semáforo no lo está.
+export function colorSegunPerfil(perfil, horas, factores, clasico) {
+  if (perfil.id === 'sup') return clasico;
+  const colores = horas.flatMap((h) => h.razones).filter((r) => factores.includes(r.factor)).map((r) => r.color);
+  return colores.length ? colores.reduce(peor) : 'neutro';
 }
 
 // ---------- Evaluación de una playa en un día ----------
@@ -252,17 +363,21 @@ export function motivoHora(hora) {
   return [...new Set(hora.razones.filter((r) => r.color === hora.color).map((r) => r.texto))].join(' · ');
 }
 
-export function evaluarPlayaDia({ playa, horasCrudas: horasDelModelo, aviso, dhn, ahoraMs, config, tsunamiAlerta = false }) {
-  const u = config.umbrales;
-  const factorOla = playa.factorOla ?? 1;
-  const factorViento = playa.factorViento ?? 1;
+export function evaluarPlayaDia({
+  playa, horasCrudas: horasDelModelo, aviso, dhn, ahoraMs, config, tsunamiAlerta = false, perfil = DEPORTES.sup, mareas,
+}) {
+  const u = { ...config.umbrales, ...perfil.umbrales };
+  // Los factores describen la zona protegida de remo: los deportes de mar abierto usan el modelo tal cual.
+  const zona = perfil.factoresZona;
+  const factorOla = zona ? playa.factorOla ?? 1 : 1;
+  const factorViento = zona ? playa.factorViento ?? 1 : 1;
   const estDhn = estadoDhn(dhn, ahoraMs, u);
   const tramo = aviso ? tramoParaPlaya(playa, aviso) : null;
   // Para elegir el factor de ola: con el DHN al día y sin aviso vigente en esa fecha, el oleaje se toma como
   // normal (el semáforo sigue sin pasar de amarillo). Con datos del DHN con problemas no hay nivel.
   const nivelParaFactor = (dato) => (estDhn === 'ok' && tramo ? nivelEn(tramo, aviso, `${dato.hora}:00-05:00`) ?? 'normal' : null);
   const horasCrudas = horasDelModelo.map((dato) => corregirViento(
-    corregirOla(dato, factorOlaEn(playa, nivelParaFactor(dato)), playa.orientacion, u), factorViento));
+    corregirOla(dato, zona ? factorOlaEn(playa, nivelParaFactor(dato)) : 1, playa.orientacion, u), factorViento));
   const notas = [];
   if (estDhn === 'ausente') notas.push('No hay datos del DHN: el semáforo no puede pasar de amarillo.');
   if (estDhn === 'obsoleto') notas.push('Los datos del DHN están desactualizados: tope amarillo.');
@@ -277,7 +392,7 @@ export function evaluarPlayaDia({ playa, horasCrudas: horasDelModelo, aviso, dhn
     let nivelDhn = null;
     if (aviso && tramo) nivelDhn = nivelEn(tramo, aviso, `${dato.hora}:00-05:00`);
     return evaluarHora(dato, {
-      umbrales: u, nivelDhn, estado: aviso && tramo ? estDhn : 'ausente', tsunamiAlerta, orientacion: playa.orientacion,
+      umbrales: u, nivelDhn, estado: aviso && tramo ? estDhn : 'ausente', tsunamiAlerta, orientacion: playa.orientacion, perfil, mareas,
     });
   });
 
@@ -321,21 +436,10 @@ export function evaluarPlayaDia({ playa, horasCrudas: horasDelModelo, aviso, dhn
   const alturas = horas.map((h) => h.dato.hs).filter((v) => !sinDato(v));
   const hsMedia = alturas.length ? alturas.reduce((a, b) => a + b, 0) / alturas.length : null;
   const dhnAlto = horas.some((h) => h.nivelDhn === 'fuerte' || h.nivelDhn === 'muy fuerte');
-  let grado = hsMedia === null ? null : gradoMar(hsMedia, u);
-  if (horas.length > 0 && (tsunamiAlerta || dhnAlto)) grado = 'agitado';
-  let causa;
-  if (tsunamiAlerta) causa = 'Alerta de sismo/tsunami del DHN';
-  else if (dhnAlto) causa = 'Oleaje Alto según el DHN';
-  else if (hsMedia !== null && hsMedia > u.altura.verde) {
-    const delModelo = horas.map((h) => h.dato.hsModelo ?? h.dato.hs).filter((v) => !sinDato(v));
-    const modeloMedia = delModelo.reduce((a, b) => a + b, 0) / delModelo.length;
-    causa = factorOla === 1
-      ? `Olas de ${f1(hsMedia)} m según el modelo; para mar calmo conviene menos de ${f1(u.altura.verde)} m`
-      : `Olas de ${f1(hsMedia)} m en tu zona (modelo: ${f1(modeloMedia)} m); para mar calmo conviene menos de ${f1(u.altura.verde)} m`;
-  } else causa = motivo;
 
   // Qué limita el día: el factor del peor color que más veces aparece entre las horas. Sirve para no decir
-  // "Mar calmo" en verde cuando lo que impide remar es el viento o las ráfagas.
+  // "Mar calmo" en verde cuando lo que impide remar es el viento o las ráfagas. En los deportes sin escala del
+  // mar es el titular, así que el tsunami y el oleaje fuerte del DHN van primero.
   const peorColor = horas.reduce((c, h) => peor(c, h.color), VERDE);
   const cuenta = new Map();
   if (peorColor !== VERDE) {
@@ -343,8 +447,35 @@ export function evaluarPlayaDia({ playa, horasCrudas: horasDelModelo, aviso, dhn
       for (const r of h.razones) if (r.color === peorColor) cuenta.set(r.factor, (cuenta.get(r.factor) ?? 0) + 1);
     }
   }
-  const [factorLimitante] = [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
-  const limitante = factorLimitante ? { factor: factorLimitante, color: peorColor } : null;
+  let [factorLimitante] = [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
+  if (!perfil.escalaMar && horas.length > 0) {
+    if (tsunamiAlerta) factorLimitante = 'tsunami';
+    else if (dhnAlto) factorLimitante = 'dhn';
+  }
+  const razonLimitante = horas.flatMap((h) => h.razones).find((r) => r.factor === factorLimitante && r.color === peorColor);
+  // `corto` (el titular) solo lo necesitan los deportes sin escala del mar.
+  const limitante = factorLimitante
+    ? { factor: factorLimitante, color: peorColor, ...(perfil.escalaMar ? {} : { corto: razonLimitante?.corto }) }
+    : null;
+
+  let grado = null;
+  let causa;
+  if (!perfil.escalaMar) {
+    causa = razonLimitante?.texto ?? motivo;
+  } else {
+    grado = hsMedia === null ? null : gradoMar(hsMedia, u);
+    if (horas.length > 0 && (tsunamiAlerta || dhnAlto)) grado = 'agitado';
+    if (tsunamiAlerta) causa = 'Alerta de sismo/tsunami del DHN';
+    else if (dhnAlto) causa = 'Oleaje Alto según el DHN';
+    else if (hsMedia !== null && hsMedia > u.altura.verde) {
+      const delModelo = horas.map((h) => h.dato.hsModelo ?? h.dato.hs).filter((v) => !sinDato(v));
+      const modeloMedia = delModelo.reduce((a, b) => a + b, 0) / delModelo.length;
+      const { conviene } = perfil.textos;
+      causa = factorOla === 1
+        ? `Olas de ${f1(hsMedia)} m según el modelo; ${conviene} conviene menos de ${f1(u.altura.verde)} m`
+        : `Olas de ${f1(hsMedia)} m en tu zona (modelo: ${f1(modeloMedia)} m); ${conviene} conviene menos de ${f1(u.altura.verde)} m`;
+    } else causa = motivo;
+  }
 
   return { playa, horas, bloque, color, estado, motivo, notas, tramo: tramo?.nombre ?? null, hsMedia, grado, causa, factorOla, factorViento, limitante };
 }
@@ -368,7 +499,9 @@ export function estadoDia(resultados) {
   // Sin bloque apto: se describe el mar de la playa que está en mejor grado, no se "juzga".
   const representante = conMar
     .filter((r) => r.grado)
-    .sort((a, b) => ORDEN_GRADO.indexOf(a.grado) - ORDEN_GRADO.indexOf(b.grado) || (a.hsMedia ?? Infinity) - (b.hsMedia ?? Infinity))[0];
+    .sort((a, b) => ORDEN_GRADO.indexOf(a.grado) - ORDEN_GRADO.indexOf(b.grado) || (a.hsMedia ?? Infinity) - (b.hsMedia ?? Infinity))[0]
+    // Sin escala del mar: la playa cuyo factor limitante es menos grave.
+    ?? conMar.filter((r) => r.limitante?.corto).sort((a, b) => ORDEN[a.limitante.color] - ORDEN[b.limitante.color])[0];
   return {
     tipo: 'ninguna',
     grado: representante?.grado ?? null,
@@ -486,6 +619,11 @@ const LIMITANTE_CHIP = {
 };
 
 export function describirSinBloque(grado, limitante) {
+  // Deportes sin escala del mar: se nombra directamente lo que limita.
+  if (!grado) {
+    const corto = limitante?.corto ?? 'Sin bloque apto';
+    return { color: limitante?.color ?? ROJO, titulo: corto, chip: corto };
+  }
   const olasBajas = grado === 'calmo' || grado === 'algo';
   if (olasBajas && limitante && LIMITANTE_TITULO[limitante.factor]) {
     return {

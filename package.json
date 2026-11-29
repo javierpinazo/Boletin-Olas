@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "¿Es buen día para remar en mar calmo? Playas de todo el Perú.",
+  "description": "Semáforo de mar y viento en playas del Perú para SUP y kayak, surf, kite, windsurf y wing, buceo, snorkel y pesca, y nado en mar abierto.",
   "engines": {
     "node": ">=22"
   },

@@ -45,3 +45,8 @@ test('disposicionPlayas: hasta 4 como siempre; 5 y 6 en filas compactas que no t
     assert.ok(940 + (n - 1) * paso + alto <= 1690, String(n));
   }
 });
+
+test('textoResumen: fuera de SUP dice el deporte', () => {
+  assert.match(textoResumen({ ...datos, deporte: 'Surf' }), /^Boletín Olas · Surf, /);
+  assert.match(textoResumen(datos), /^Boletín Olas, /);
+});

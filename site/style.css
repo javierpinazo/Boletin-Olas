@@ -78,6 +78,16 @@ pre { white-space: pre-wrap; font: .8rem/1.4 ui-monospace, Menlo, Consolas, mono
 .dias button[aria-pressed="true"] { background: var(--acento); color: #fff; border-color: var(--acento); }
 .dias button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
 
+/* Pestañas de deporte: las cinco en una fila, también en un celular de 360 px. */
+.deportes { display: flex; gap: 4px; }
+.deportes button {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 6px 2px; border-radius: 10px; border: 1px solid var(--borde);
+  background: var(--tarjeta); color: var(--texto); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer;
+  white-space: normal; line-height: 1.15;
+}
+.deportes button[aria-pressed="true"] { background: var(--acento); color: #fff; border-color: var(--acento); }
+.deportes button:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+
 .mejor { border-radius: 12px; padding: 14px 16px; border: 1px solid var(--borde); background: var(--tarjeta); }
 .mejor h2 { margin: 0; font-size: 1.3rem; }
 .mejor .sobre { margin: 0 0 2px; font-size: .8rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; }
@@ -212,6 +222,18 @@ footer p { margin: 6px 0; }
 .historico .l-actual { stroke: var(--naranja); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .historico .l-normal { stroke: var(--suave); stroke-width: 1.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 
+/* Plegada: una fila con la temperatura y cuánto se aparta de lo habitual. */
+.temperatura summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; border-radius: 8px; }
+.temperatura summary::-webkit-details-marker { display: none; }
+.temperatura summary:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+.temperatura summary::after { content: ""; flex: 0 0 auto; width: 9px; height: 9px; margin: 0 4px 4px 4px; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(45deg); transition: transform .2s; }
+.temperatura details[open] > summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
+.temp-resumen { flex: 1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; }
+.temp-resumen h2 { margin: 0; }
+.temp-resumen strong { font-size: 1.25rem; margin-left: auto; }
+.temp-resumen .dif { flex-basis: 100%; font-size: .85rem; font-weight: 600; }
+.temperatura details[open] > summary { margin-bottom: 8px; }
+
 /* ---------- Clima (sol y aire) ---------- */
 .cifras.clima { grid-template-columns: repeat(2, 1fr); margin-top: -4px; }
 .cifra.sol { background: #fff3c4; color: #8a5a00; }
@@ -338,6 +360,7 @@ footer p { margin: 6px 0; }
 :root[data-tema="oceano"] .playa.destacada { border-color: #2f6a8f; }
 :root[data-tema="oceano"] .playa.destacada .cabecera .nombre { font-size: 1.4rem; }
 :root[data-tema="oceano"] .dias button { border-radius: 12px; min-height: 44px; }
+:root[data-tema="oceano"] .deportes button[aria-pressed="true"],
 :root[data-tema="oceano"] .dias button[aria-pressed="true"],
 :root[data-tema="oceano"] .registro button[aria-pressed="true"],
 :root[data-tema="oceano"] .boton-ir.waze { color: #08131c; }

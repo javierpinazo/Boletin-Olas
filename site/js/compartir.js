@@ -13,7 +13,7 @@ export const COLOR_PUNTO = { verde: '#5fd394', amarillo: '#f2c14e', naranja: '#f
 export function textoResumen(datos) {
   const veredicto = datos.titular.replace(/\n/g, ' ').toLowerCase();
   return [
-    `Boletín Olas, ${datos.fecha}: ${veredicto}.${datos.mejor ? ` Mejor opción: ${datos.mejor}.` : ''}`,
+    `Boletín Olas${datos.deporte ? ` · ${datos.deporte}` : ''}, ${datos.fecha}: ${veredicto}.${datos.mejor ? ` Mejor opción: ${datos.mejor}.` : ''}`,
     `Detalle hora a hora: ${datos.url}`,
     datos.firma?.texto ? [datos.firma.texto, datos.firma.url].filter(Boolean).join(' · ') : null,
   ].filter(Boolean).join('\n');
@@ -106,7 +106,7 @@ export function dibujarTarjeta(canvas, datos) {
 
   // Fecha y veredicto.
   ctx.fillStyle = '#c6dcec';
-  texto(ctx, datos.fecha.toUpperCase(), M, 150, UTIL, 40, CUERPO(600));
+  texto(ctx, [datos.fecha, datos.deporte].filter(Boolean).join(' · ').toUpperCase(), M, 150, UTIL, 40, CUERPO(600));
   ctx.fillStyle = '#ffffff';
   const lineas = datos.titular.split('\n');
   lineas.forEach((l, i) => texto(ctx, l, M, 280 + i * 118, UTIL, 112, TITULO));
