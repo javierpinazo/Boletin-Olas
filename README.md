@@ -3,7 +3,7 @@
 Semáforo de mar y viento para deportes acuáticos en el Perú. Cada persona elige su deporte y sus playas de un catálogo del
 litoral peruano.
 
-- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y consulta oleaje y viento por playa en Open-Meteo (en vivo, desde el navegador). Muestra un semáforo por playa y por hora (06–19 h).
+- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y lee oleaje y viento por playa de la copia que la VPS consulta a Open-Meteo cada 3 h. Muestra un semáforo por playa y por hora (06–19 h).
 - **Diseño:** `docs/superpowers/specs/2026-10-09-boletin-olas-design.md` y, para los deportes,
   `docs/superpowers/specs/2026-11-29-multideporte-design.md`
 - **Umbrales por deporte:** `site/js/sports.js`. **Lo común** (ventana, DHN, exposición de la ola, grifos):
@@ -69,6 +69,7 @@ factor (los de viento sí). Sale de alturas observadas a ojo, no de mediciones.
 | `npm run probar` | Prueba solo local: genera los datos en tu PC y sirve en http://localhost:8080 sin llamar a la VPS |
 | `npm test` | Pruebas (parsers sobre HTML real del DHN, scorer, Open-Meteo) |
 | `npm run dhn` | Lee el DHN y escribe `data/dhn.json` |
+| `npm run mar` | Consulta Open-Meteo y escribe `data/mar/<playa>.json` (solo si la copia tiene casi 3 h) |
 | `npm run build` | Arma `_site/` (sitio + `dhn.json`) |
 | `npm run serve` | Sirve `_site/` en http://localhost:8080 |
 | `npm run valores` | Imprime ola/periodo/viento de hoy por playa, para calibrar |

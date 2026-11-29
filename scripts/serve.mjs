@@ -17,7 +17,7 @@ const TIPOS = {
   '.woff2': 'font/woff2', '.png': 'image/png', '.txt': 'text/plain; charset=utf-8',
 };
 
-const esDeServidor = (ruta) => ruta === '/api/actualizar' || /^\/data\/[\w-]+\.json$/.test(ruta);
+const esDeServidor = (ruta) => ruta === '/api/actualizar' || /^\/data\/(mar\/)?[\w-]+\.json$/.test(ruta);
 
 async function desdeVps(ruta, res) {
   const r = await fetch(`${ORIGEN}${ruta}`, { cache: 'no-store', signal: AbortSignal.timeout(130_000) });

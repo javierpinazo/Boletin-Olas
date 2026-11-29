@@ -10,10 +10,11 @@
   "scripts": {
     "test": "node --test",
     "dhn": "node job/run.js",
+    "mar": "node job/run-mar.js",
     "build": "node scripts/build-site.mjs",
     "serve": "node scripts/serve.mjs",
     "valores": "node scripts/valores-hoy.mjs",
     "hoy": "node scripts/hoy.mjs",
-    "probar": "node job/run.js && node scripts/build-site.mjs && node scripts/serve.mjs --local"
+    "probar": "node job/run.js && node job/run-mar.js && node scripts/build-site.mjs && node scripts/serve.mjs --local"
   }
 }

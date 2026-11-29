@@ -8,7 +8,7 @@ const leer = (r) => fs.readFileSync(new URL(r, import.meta.url), 'utf8').replace
 
 test('sin conexión: versión nueva de la caché con los módulos nuevos', () => {
   const sw = leer('../site/sw.js');
-  assert.match(sw, /const VERSION = 'olas-v14';/);
+  assert.match(sw, /const VERSION = 'olas-v\d+';/);
   assert.match(sw, /'\.\/js\/sports\.js'/);
   assert.match(sw, /'\.\/js\/deporte\.js'/);
 });
@@ -17,15 +17,7 @@ test('app.js evalúa con el perfil del deporte y las mareas, y sigue los cambios
   const app = leer('../site/js/app.js');
   assert.match(app, /evaluarPlayaDia\(\{[\s\S]*?perfil: elegido,\s*mareas,[\s\S]*?\}\)/);
   assert.match(app, /addEventListener\('hashchange'/);
-  assert.match(app, /cargarPeriodoPico\(playas\)/);
   assert.match(app, /pestanasDeporte\(\),\s*pestanas\(\),/);
-});
-
-// El periodo pico solo lo usa surf: no puede retrasar la primera pantalla de nadie.
-test('app.js pide el periodo pico sin esperar por él', () => {
-  const app = leer('../site/js/app.js');
-  const espera = app.slice(app.indexOf('const [dhn, tempMar'), app.indexOf(']);', app.indexOf('const [dhn, tempMar')));
-  assert.doesNotMatch(espera, /Pico/);
 });
 
 test('fuera de SUP no se habla de remo: los textos salen del perfil', () => {

@@ -61,7 +61,7 @@ test('periodo pico vencido: solo se usa sin conexión, cuando todo el pronóstic
 // página quedaría en blanco. Las funciones nuevas van en un archivo nuevo.
 test('actualización a medias: app.js no pide exportaciones nuevas a archivos que ya existían', () => {
   assert.doesNotMatch(leer('../site/js/mar.js'), /PeriodoPico|unirPico|urlPico/);
-  assert.match(leer('../site/js/app.js'), /import \{ cargarPeriodoPico, unirPico, picoUtil \} from '\.\/pico\.js';/);
+  assert.match(leer('../site/js/app.js'), /import \{ cargarMarServidor, estadoMar \} from '\.\/mar-servidor\.js';/);
   assert.match(leer('../site/sw.js'), /'\.\/js\/pico\.js'/);
 });
 

@@ -11,7 +11,8 @@ n8n (contenedor, red veripago_payhub)
                                                   ├─ node job/run.js         → data/dhn.json
                                                   └─ node scripts/build-site → /opt/boletin-olas/_site
 nginx del host  olas.veripago.pe ──▶ root /opt/boletin-olas/_site
-navegador ──▶ Open-Meteo (oleaje, viento, mareas) en vivo
+cron cada 15 min ──▶ actualizar-mar.sh ──▶ Open-Meteo ──▶ data/mar/<playa>.json ──▶ _site
+navegador ──▶ lee esas copias de la VPS (no consulta Open-Meteo)
 ```
 
 ## Archivos
@@ -95,3 +96,18 @@ Registro del cron: `/home/PayHub/boletin-olas-cron.log`.
 Facilito; Facilito en sí exige reCAPTCHA y no se lee) y escribe `data/grifos.json`. Corre junto con el DHN en `run.js`
 (cron de las 6 a. m. y actualización al abrir la página). Si falla, se conserva el archivo anterior. Los grifos favoritos,
 el combustible y los tramos de la ruta están en `site/config.json` (`grifos`).
+
+## Mar desde el servidor (2026-11-29)
+
+`deploy/vps/actualizar-mar.sh` consulta oleaje, viento, mareas y periodo pico de todo el catálogo. El cron de `PayHub`
+lo lanza cada 15 minutos y `job/run-mar.js` solo consulta cuando la copia tiene 2 h 50 min o más (es decir, cada 3 h).
+Si falla, conserva la copia y reintenta en la vuelta siguiente. La app avisa si la copia pasa de 3 h y, con más de 4 h,
+no muestra nada en verde.
+
+```bash
+*/15 * * * * /opt/boletin-olas/deploy/vps/actualizar-mar.sh >> /home/PayHub/boletin-olas-mar.log 2>&1
+```
+
+- **Primera vez:** generar las copias (`node job/run-mar.js`) **antes** de publicar la app que las lee.
+- **Ver que funciona:** `tail /home/PayHub/boletin-olas-mar.log` y `curl -s https://olaspaddle.duckdns.org/data/mar/yuyos.json | head -c 60`.
+- **Licencia:** el plan gratuito de Open-Meteo es solo para uso no comercial.

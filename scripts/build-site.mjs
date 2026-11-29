@@ -24,6 +24,14 @@ export function armarSitio(raiz) {
       fs.mkdirSync(path.join(nueva, 'data'), { recursive: true });
       fs.copyFileSync(origen, path.join(nueva, 'data', extra));
     }
+    // Copias del mar, una por playa (sin los temporales que se estén escribiendo).
+    const mar = path.join(raiz, 'data', 'mar');
+    if (fs.existsSync(mar)) {
+      fs.mkdirSync(path.join(nueva, 'data', 'mar'), { recursive: true });
+      for (const nombre of fs.readdirSync(mar).filter((n) => n.endsWith('.json'))) {
+        fs.copyFileSync(path.join(mar, nombre), path.join(nueva, 'data', 'mar', nombre));
+      }
+    }
   } catch (e) {
     fs.rmSync(nueva, { recursive: true, force: true });
     throw e;

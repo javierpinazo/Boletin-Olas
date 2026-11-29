@@ -260,7 +260,7 @@ function razonesRafagas(dato, perfil, u) {
 }
 
 export function evaluarHora(dato, ctx) {
-  const { umbrales: u, nivelDhn, estado, tsunamiAlerta, orientacion, mareas, perfil = DEPORTES.sup } = ctx;
+  const { umbrales: u, nivelDhn, estado, tsunamiAlerta, orientacion, mareas, marViejo, perfil = DEPORTES.sup } = ctx;
   const razones = [];
   if (tsunamiAlerta) {
     razones.push({ factor: 'tsunami', color: ROJO, texto: 'Alerta de sismo/tsunami del DHN', corto: 'Tsunami' });
@@ -274,6 +274,7 @@ export function evaluarHora(dato, ctx) {
     dhn = { color: AMARILLO, texto: 'Sin aviso DHN reciente, revisa dhn.mil.pe' };
   }
   razones.push({ factor: 'dhn', ...dhn, corto: 'Aviso DHN' });
+  if (marViejo) razones.push({ factor: 'mar', color: AMARILLO, texto: 'Datos del mar de hace más de 4 horas', corto: 'Datos antiguos' });
   const color = razones.reduce((c, r) => peor(c, r.color), VERDE);
   return { hora: dato.hora, color, razones, dato, nivelDhn };
 }
@@ -364,7 +365,7 @@ export function motivoHora(hora) {
 }
 
 export function evaluarPlayaDia({
-  playa, horasCrudas: horasDelModelo, aviso, dhn, ahoraMs, config, tsunamiAlerta = false, perfil = DEPORTES.sup, mareas,
+  playa, horasCrudas: horasDelModelo, aviso, dhn, ahoraMs, config, tsunamiAlerta = false, perfil = DEPORTES.sup, mareas, marViejo,
 }) {
   const u = { ...config.umbrales, ...perfil.umbrales };
   // Los factores describen la zona protegida de remo: los deportes de mar abierto usan el modelo tal cual.
@@ -379,6 +380,7 @@ export function evaluarPlayaDia({
   const horasCrudas = horasDelModelo.map((dato) => corregirViento(
     corregirOla(dato, zona ? factorOlaEn(playa, nivelParaFactor(dato)) : 1, playa.orientacion, u), factorViento));
   const notas = [];
+  if (marViejo) notas.push('El mar se consultó hace más de 4 horas: nada se muestra en verde.');
   if (estDhn === 'ausente') notas.push('No hay datos del DHN: el semáforo no puede pasar de amarillo.');
   if (estDhn === 'obsoleto') notas.push('Los datos del DHN están desactualizados: tope amarillo.');
   if (estDhn === 'errorParseo') notas.push('No pude leer el último aviso del DHN: tope amarillo, revisa el texto original.');
@@ -392,7 +394,7 @@ export function evaluarPlayaDia({
     let nivelDhn = null;
     if (aviso && tramo) nivelDhn = nivelEn(tramo, aviso, `${dato.hora}:00-05:00`);
     return evaluarHora(dato, {
-      umbrales: u, nivelDhn, estado: aviso && tramo ? estDhn : 'ausente', tsunamiAlerta, orientacion: playa.orientacion, perfil, mareas,
+      umbrales: u, nivelDhn, estado: aviso && tramo ? estDhn : 'ausente', tsunamiAlerta, orientacion: playa.orientacion, perfil, mareas, marViejo,
     });
   });
 
@@ -611,11 +613,11 @@ export function resumenOleajeDia({ aviso, playas, fecha, ventana }) {
 // Si el problema es la ola (movido / agitado), manda la escala del mar.
 const LIMITANTE_TITULO = {
   rafagas: 'ráfagas peligrosas', viento: 'viento fuerte', periodo: 'periodo largo', dhn: 'aviso del DHN',
-  tsunami: 'alerta de tsunami', oleaje: 'faltan datos del mar',
+  tsunami: 'alerta de tsunami', oleaje: 'faltan datos del mar', mar: 'datos del mar antiguos',
 };
 const LIMITANTE_CHIP = {
   rafagas: 'Ráfagas', viento: 'Viento', periodo: 'Periodo largo', dhn: 'Aviso DHN',
-  tsunami: 'Tsunami', oleaje: 'Sin datos',
+  tsunami: 'Tsunami', oleaje: 'Sin datos', mar: 'Datos antiguos',
 };
 
 export function describirSinBloque(grado, limitante) {

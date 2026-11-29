@@ -1,5 +1,5 @@
-import { cargarMar, cargarMarVarias, horasDelDia, ahoraLima, mareasDelDia } from './mar.js';
-import { cargarPeriodoPico, unirPico, picoUtil } from './pico.js';
+import { horasDelDia, ahoraLima, mareasDelDia } from './mar.js';
+import { cargarMarServidor, estadoMar } from './mar-servidor.js';
 import {
   evaluarPlayaDia, evaluarTsunami, estadoDhn, estadoDia, resultadoSinMar, alertaOleaje, resumenOleajeDia, ETIQUETA_NIVEL,
   describirSinBloque, motivoHora, gradoMar, colorRafaga, esTerral, colorSegunPerfil, numeroVelocidad, COLOR_GRADO, ETIQUETA_GRADO,
@@ -52,7 +52,8 @@ function almacen() {
 }
 
 async function cargarJson(url) {
-  const r = await fetch(url, { cache: 'no-store' });
+  // Con plazo: si el servidor se cuelga, se usa lo guardado en vez de quedarse "Consultando…".
+  const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.json();
 }
@@ -62,11 +63,12 @@ const estado = {
   actualizando: false, ultimoRefresco: 0, tempMar: null, climaMar: null, grifos: null, salidas: [], abiertas: new Set(), mensajeSalidas: '',
   // Mis playas: catálogo completo, ids elegidos y estado del panel para elegirlas.
   catalogo: null, ids: null, selector: false, consulta: '', cerca: null, ubicando: false, mensajeSelector: '', turno: 0,
-  // Deporte que se muestra y periodo pico por playa (solo lo usa surf).
-  deporte: elegirDeporte(location.hash, leerDeporte(almacen())), pico: null,
-  // Una lista de playas por deporte. El mar y el pico se guardan por playa; estado.mar y estado.pico son los de las
-  // playas del deporte abierto, en su orden. editando: ya se cambió la lista con el panel abierto.
-  listas: null, marPorId: new Map(), picoPorId: new Map(), editando: false,
+  // Deporte que se muestra.
+  deporte: elegirDeporte(location.hash, leerDeporte(almacen())),
+  // Una lista de playas por deporte. El mar (y la hora en que la VPS lo consultó) se guarda por playa; estado.mar y
+  // estado.consultado son los de las playas del deporte abierto, en su orden. editando: ya se cambió la lista con el
+  // panel abierto.
+  listas: null, marPorId: new Map(), consultado: [], consultadoPorId: new Map(), editando: false,
 };
 if (deporteDeHash(location.hash)) guardarDeporte(almacen(), estado.deporte);
 
@@ -82,8 +84,14 @@ function aplicarDeporte() {
   const playas = delCatalogo(idsVistos());
   estado.config = { ...estado.config, playas };
   estado.mar = playas.map((p) => estado.marPorId.get(p.id) ?? null);
-  estado.pico = playas.map((p) => estado.picoPorId.get(p.id));
+  estado.consultado = playas.map((p) => estado.consultadoPorId.get(p.id));
+  // La hora que se muestra es la de la copia más antigua en pantalla.
+  const horas = estado.consultado.filter(Boolean).map((t) => Date.parse(t));
+  estado.marMs = horas.length ? Math.min(...horas) : null;
 }
+
+// Estado de la copia más antigua en pantalla: null si no hay ninguna.
+const estadoMarVisto = () => (estado.marMs === null ? null : estadoMar(new Date(estado.marMs).toISOString(), Date.now()));
 
 // ¿Alguna lista tiene una playa cuyo mar todavía no se ha pedido?
 const faltanDatos = () => playasACargar(estado.listas, DEPORTES).some((id) => !estado.marPorId.has(id));
@@ -97,10 +105,10 @@ const conUnidad = (kmh) => `${vel(kmh)} ${unidadVel()}`;
 // Uso frecuente: lo pedido hace menos de 30 min (Open-Meteo, temperatura, grifos, clima) sale de la caché del
 // navegador sin volver a pedirse. El aviso del DHN se lee siempre (es un archivo pequeño y trae las alertas de
 // tsunami, que no deben esperar). Todo se pide en paralelo.
-async function iniciar({ forzar = false } = {}) {
+async function iniciar({ forzar = false, silencioso = false } = {}) {
   const turno = (estado.turno += 1); // si empieza otra carga, el resultado de esta se descarta
   const raiz = document.getElementById('app');
-  if (!estado.selector) raiz.replaceChildren(el('p', { class: 'cargando', text: 'Consultando el mar y el aviso del DHN…' }));
+  if (!estado.selector && !silencioso) raiz.replaceChildren(el('p', { class: 'cargando', text: 'Consultando el mar y el aviso del DHN…' }));
   const a = almacen();
   const [config, catalogo] = await Promise.all([cargarJson('./config.json'), cargarJson('./playas.json')]);
   // estado.listas es lo que se eligió en cada deporte ([] si nada: se ven las playas sugeridas).
@@ -109,43 +117,30 @@ async function iniciar({ forzar = false } = {}) {
   estado.catalogo = catalogo;
   const playas = delCatalogo(playasACargar(estado.listas, DEPORTES));
   const json = (clave, url) => conCache(a, clave, () => cargarJson(url), { forzar }).then((r) => r.datos).catch(() => null);
-  const claveMar = `mar:${playas.map((p) => `${p.lat},${p.lon}`).join(';')}`;
+  const claveMar = `mar:vps:${playas.map((p) => p.id).join(';')}`;
   const [dhn, tempMar, climaMar, grifos, mar] = await Promise.all([
     cargarJson('./data/dhn.json').catch(() => null),
     json('temp-mar-zonas', './data/temp-mar.json'),
     json('clima-mar-zonas', './clima-mar.json'),
     json('grifos', './data/grifos.json'),
-    // Todas las playas en una sola consulta por API; si esa falla, playa por playa (una mala no tumba a las demás).
-    !playas.length ? null : conCache(a, claveMar, () => cargarMarVarias(playas).catch(async () => {
-      const sueltas = await Promise.allSettled(playas.map((p) => cargarMar(p)));
-      if (sueltas.every((s) => s.status === 'rejected')) throw sueltas[0].reason;
-      return sueltas.map((s) => (s.status === 'fulfilled' ? s.value : null));
-    }), { forzar }).catch(() => null),
+    // El mar es la copia que la VPS consulta cada 3 h. Se pide siempre; la guardada solo sirve sin conexión.
+    !playas.length ? null : conCache(a, claveMar, () => cargarMarServidor(playas, cargarJson), { forzar: true }).catch(() => null),
   ]);
   if (turno !== estado.turno) return;
   // Con el mar de la selección actual ya guardado, sobra el de selecciones anteriores (cada uno ocupa bastante).
   if (mar && !mar.vencido) podarCache(a, claveMar);
   // Playas y datos del mar se asignan juntos: van emparejados por posición.
-  Object.assign(estado, { config, dhn, tempMar, climaMar, grifos, picoPorId: new Map() });
-  estado.marPorId = new Map(playas.map((p, i) => [p.id, mar?.datos[i] ?? null]));
+  Object.assign(estado, { config, dhn, tempMar, climaMar, grifos });
+  estado.marPorId = new Map(playas.map((p, i) => [p.id, mar?.datos[i]?.horas ?? null]));
+  estado.consultadoPorId = new Map(playas.map((p, i) => [p.id, mar?.datos[i]?.consultadoEn]));
+  estado.cargadoMs = Date.now();
   aplicarDeporte();
   estado.salidas = leerSalidas(a);
   estado.ahoraMs = Date.now();
-  estado.marMs = mar?.t ?? estado.ahoraMs;
   estado.sinConexion = Boolean(mar?.vencido);
   estado.diaCargado = ahoraLima(estado.ahoraMs).slice(0, 10);
   pintar();
   refrescar({ forzar });
-  if (!playas.length) return;
-  // Si falla o tarda, surf usa el periodo promedio y los demás deportes ni se enteran.
-  const clavePico = claveMar.replace(/^mar:/, 'pico:');
-  conCache(a, clavePico, () => cargarPeriodoPico(playas), { forzar }).then((respuesta) => {
-    if (turno !== estado.turno) return;
-    const pico = picoUtil(respuesta, estado.sinConexion);
-    estado.picoPorId = new Map(playas.map((p, i) => [p.id, pico?.[i]]));
-    aplicarDeporte();
-    if (perfil().reglas.ola === 'rango') pintar();
-  }).catch(() => {});
 }
 
 // Pide a la VPS que relea el DHN y la temperatura del mar. El servidor decide: solo lo hace si el último dato
@@ -191,7 +186,7 @@ function evaluarTodo() {
     // Fuera de la zona de remo (surf, viento, buceo) lo aprendido remando no aplica.
     const aprendido = factorAprendidoDePlaya(estado.salidas, playa);
     const aprendidoViento = factorVientoAprendido(estado.salidas, playa.id);
-    const horas = estado.mar[i] ? unirPico(estado.mar[i], estado.pico?.[i]) : estado.mar[i];
+    const horas = estado.mar[i];
     const mareas = horas ? mareasDelDia(horas, fecha) : [];
     const playaFactores = {
       ...playa,
@@ -208,6 +203,7 @@ function evaluarTodo() {
       tsunamiAlerta: tsun.estado === 'alerta',
       perfil: elegido,
       mareas,
+      marViejo: estadoMar(estado.consultado[i], Date.now()) === 'viejo',
     });
     const base = horas ? evaluar(ahoraMs) : resultadoSinMar(playa);
     // Para los gráficos se muestra el día completo (incluidas las horas ya pasadas); el veredicto usa solo lo que queda.
@@ -394,17 +390,20 @@ function piezas() {
   const dhnViejo = bannerDhn();
   const oleajeFuerte = bannerOleaje(resultados);
   const alertas = [tsunami, sinConexion, dhnViejo, oleajeFuerte];
+  estado.marPintado = estadoMarVisto();
   return [
     tsunami,
     sinElegir ? misPlayas : null,
     barraLuna(),
     sinConexion,
+    bannerMar(),
     bannerActualizando(),
     dhnViejo,
     oleajeFuerte,
     sinElegir ? null : misPlayas,
     pestanasDeporte(),
     pestanas(),
+    horaDelMar(),
     ...perfil().avisos.map((t) => el('p', { class: 'nota gris', text: t })),
     bloqueOleaje(oleaje),
     bloqueTemperatura(),
@@ -750,6 +749,25 @@ function bannerSinConexion() {
   return el('section', { class: 'banner amarillo', role: 'status' },
     el('strong', { text: `⚠ Sin conexión: mar consultado el ${fechaCorta(estado.marMs)} a las ${horaCorta(estado.marMs)}` }),
     el('p', { text: 'Es el último pronóstico guardado en este celular. Revisa de nuevo cuando tengas señal.' }));
+}
+
+const momento = (ms) => `el ${fechaCorta(ms)} a las ${horaCorta(ms)}`;
+
+function bannerMar() {
+  const e = estadoMarVisto();
+  if (e === null || e === 'ok') return null;
+  return el('section', { class: 'banner amarillo', role: 'status' },
+    el('strong', { text: e === 'viejo'
+      ? `⚠ Datos del mar antiguos: consultados ${momento(estado.marMs)}`
+      : `⚠ No se pudo actualizar el mar: se usa la copia consultada ${momento(estado.marMs)}` }),
+    el('p', { text: e === 'viejo' ? 'Tienen más de 4 horas: nada se muestra en verde.' : 'Vale hasta que cumpla 4 horas.' }));
+}
+
+// A qué hora consultó la VPS el pronóstico que se está viendo.
+function horaDelMar() {
+  if (estado.marMs === null) return null;
+  const deHoy = ahoraLima(estado.marMs).slice(0, 10) === ahoraLima(Date.now()).slice(0, 10);
+  return el('p', { class: 'gris pequeno', text: deHoy ? `Mar consultado a las ${horaCorta(estado.marMs)}` : `Mar consultado ${momento(estado.marMs)}` });
 }
 
 function bannerActualizando() {
@@ -1219,7 +1237,7 @@ function pie(tsun) {
     lineas.push(el('p', { class: 'gris', text: `Sismo ${b.magnitud ?? '?'} Mw ${b.lugar ?? ''}: sin tsunami en el litoral peruano (boletín ${b.numero}).` }));
   }
   const minutos = Math.max(0, Math.round((Date.now() - marMs) / 60_000));
-  lineas.push(el('p', { class: 'gris', text: `Datos del DHN leídos: ${dhn ? `${fechaCorta(Date.parse(dhn.generadoEn))} ${horaCorta(Date.parse(dhn.generadoEn))}` : 'no disponible'}${estado.config.playas.length ? ` · Mar consultado: ${horaCorta(marMs)}${minutos >= 1 ? ` (hace ${minutos} min)` : ''}` : ''}` }));
+  lineas.push(el('p', { class: 'gris', text: `Datos del DHN leídos: ${dhn ? `${fechaCorta(Date.parse(dhn.generadoEn))} ${horaCorta(Date.parse(dhn.generadoEn))}` : 'no disponible'}${marMs !== null ? ` · Mar consultado: ${horaCorta(marMs)}${minutos >= 1 ? ` (hace ${minutos} min)` : ''}` : ''}` }));
   lineas.push(el('p', { class: 'gris pequeno', text: estado.catalogo.fuente }));  lineas.push(el('p', { class: 'gris', text: 'Oleaje, viento, ráfagas y mareas son de modelo (Open-Meteo), no medidos en la orilla; varias playas pueden compartir la misma celda del modelo. Es una ayuda para decidir, no un permiso: manda lo que veas en la orilla y cualquier cierre de puerto. Antes de salir revisa dhn.mil.pe o la app MGP Tsunamis.' }));
   lineas.push(el('p', { class: 'gris' },
     el('a', { href: 'https://www.dhn.mil.pe/portal/', text: 'dhn.mil.pe', rel: 'noopener' }), ' · ',
@@ -1246,13 +1264,24 @@ window.addEventListener('hashchange', () => {
 // Cambio de tema desde el botón de la cabecera (tema.js): solo se vuelve a pintar.
 document.addEventListener('cambio-tema', () => { if (estado.config) pintar(); });
 
-// Al volver a la pestaña tras 3 h o más se pide de nuevo (el servidor decide si hace falta).
+// Al volver a la pestaña tras 3 h o más se pide de nuevo (el servidor decide si hace falta). Si la copia del mar en
+// pantalla ya no está al día, se vuelve a leer.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && estado.config && Date.now() - estado.ultimoRefresco >= 3 * 3600_000) refrescar();
+  if (document.hidden || !estado.config) return;
+  const mar = estadoMarVisto();
+  if (mar !== null && mar !== 'ok') iniciar({ silencioso: true }).catch(mostrarError);
+  else if (Date.now() - estado.ultimoRefresco >= 3 * 3600_000) refrescar();
 });
 
 // Si la pestaña queda abierta de un día para otro, "Hoy" se recarga solo con los datos del nuevo día.
 setInterval(() => {
+  // Con la pestaña abierta, la copia envejece: al cambiar de estado se vuelve a leer y, mientras no esté al día,
+  // cada 5 minutos. Así nunca queda en verde una pantalla con datos de más de 4 h.
+  const mar = estado.config ? estadoMarVisto() : null;
+  if (mar !== null && (mar !== estado.marPintado || (mar !== 'ok' && Date.now() - estado.cargadoMs >= 5 * 60_000))) {
+    iniciar({ silencioso: true }).catch(mostrarError);
+    return;
+  }
   if (estado.diaCargado && ahoraLima(Date.now()).slice(0, 10) !== estado.diaCargado) {
     estado.dia = 0;
     iniciar().catch(mostrarError);
