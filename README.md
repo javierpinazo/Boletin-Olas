@@ -2,7 +2,7 @@
 
 ¿Es buen día para remar en mar calmo? Cada remero elige sus playas de un catálogo del litoral peruano.
 
-- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y consulta oleaje y viento por playa en Open-Meteo (en vivo, desde el navegador). Muestra un semáforo por playa y por hora (06–17 h).
+- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y consulta oleaje y viento por playa en Open-Meteo (en vivo, desde el navegador). Muestra un semáforo por playa y por hora (06–19 h).
 - **Diseño:** `docs/superpowers/specs/2026-10-09-boletin-olas-design.md`
 - **Umbrales:** `site/config.json` (umbrales del semáforo, ráfagas, ventana y grifos).
 - **Playas:** `site/playas.json` (catálogo y zonas de temperatura del mar).

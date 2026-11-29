@@ -714,7 +714,7 @@ function mejorOpcion(resultados) {
     return el('section', { class: 'mejor ninguna' }, el('h2', { text: 'No pude obtener el mar ahora' }), el('p', { text: 'No hay semáforo sin datos de oleaje y viento. Reintenta en unos minutos.' }));
   }
   if (dia.tipo === 'sin-horas') {
-    return el('section', { class: 'mejor sin-horas' }, el('h2', { text: 'Ya no quedan horas suficientes hoy' }), el('p', { text: 'La ventana de remo es de 6 a 17 h y hacen falta al menos 2 horas seguidas. Mira Mañana. Abajo ves cómo estuvo el mar hoy.' }));
+    return el('section', { class: 'mejor sin-horas' }, el('h2', { text: 'Ya no quedan horas suficientes hoy' }), el('p', { text: `La ventana de remo es de ${estado.config.ventana.horaInicio} a ${estado.config.ventana.horaFin} h y hacen falta al menos 2 horas seguidas. Mira Mañana. Abajo ves cómo estuvo el mar hoy.` }));
   }
   if (dia.tipo === 'ninguna') {
     // Sin bloque apto no se "juzga": se describe el mar con la escala de colores y se explica la causa.

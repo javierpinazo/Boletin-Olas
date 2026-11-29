@@ -65,7 +65,7 @@ test('fusionar: importar suma salidas nuevas y la importada gana si coincide el 
 });
 
 test('hsBaseDelDia: media de la ola del modelo en la ventana, ya corregida por exposición (sin factor de ola)', () => {
-  const horas = [5, 6, 7, 17].map((h) => ({ hora: `2026-10-10T${String(h).padStart(2, '0')}:00`, hs: h === 7 ? 2.0 : 1.0, dirOla: 205 }));
+  const horas = [5, 6, 7, 19].map((h) => ({ hora: `2026-10-10T${String(h).padStart(2, '0')}:00`, hs: h === 7 ? 2.0 : 1.0, dirOla: 205 }));
   assert.equal(hsBaseDelDia(horas, '2026-10-10', config.ventana, 225, u), 1.5, 'de frente: 6 h y 7 h');
   assert.equal(hsBaseDelDia(horas, '2026-10-10', config.ventana, 15, u), 0.45, 'de espaldas: x 0,3');
   assert.equal(hsBaseDelDia([], '2026-10-10', config.ventana, 225, u), null);
@@ -148,7 +148,7 @@ test('factorAprendido (olas) no se confunde con registros que solo traen viento'
 });
 
 test('vientoBaseDelDia: media del viento medio del modelo en la ventana', () => {
-  const horas = [5, 6, 7, 17].map((h) => ({ hora: `2026-10-10T${String(h).padStart(2, '0')}:00`, vientoKmh: h === 7 ? 20 : 10 }));
+  const horas = [5, 6, 7, 19].map((h) => ({ hora: `2026-10-10T${String(h).padStart(2, '0')}:00`, vientoKmh: h === 7 ? 20 : 10 }));
   assert.equal(vientoBaseDelDia(horas, '2026-10-10', config.ventana), 15, 'solo 6 h y 7 h');
   assert.equal(vientoBaseDelDia([], '2026-10-10', config.ventana), null);
   assert.equal(vientoBaseDelDia([{ hora: '2026-10-10T08:00', vientoKmh: null }], '2026-10-10', config.ventana), null);

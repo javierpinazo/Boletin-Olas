@@ -437,7 +437,7 @@ function segmentosDelDia(tramo, aviso, fecha, ventana) {
   return segmentos;
 }
 
-// "Medio hasta las 12 h, luego Leve" / "Leve de 6 a 17 h" / "Sin aviso vigente del DHN".
+// "Medio hasta las 12 h, luego Leve" / "Leve de 6 a 19 h" / "Sin aviso vigente del DHN".
 export function textoSegmentos(segmentos) {
   const etiqueta = (n) => (n === null ? 'Sin aviso vigente del DHN' : ETIQUETA_NIVEL[n]);
   if (segmentos.length === 1) {

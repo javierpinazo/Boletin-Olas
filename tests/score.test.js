@@ -40,13 +40,14 @@ test('periodo: largo solo importa si hay olas', () => {
 });
 
 test('viento: límites y terral más estricto', () => {
-  assert.equal(colorViento(12, 200, u).color, 'verde');
-  assert.equal(colorViento(13, 200, u).color, 'amarillo');
-  assert.equal(colorViento(21, 200, u).color, 'rojo');
+  assert.equal(colorViento(15, 200, u).color, 'verde');
+  assert.equal(colorViento(16, 200, u).color, 'amarillo');
+  assert.equal(colorViento(25, 200, u).color, 'amarillo');
+  assert.equal(colorViento(26, 200, u).color, 'rojo');
   assert.equal(colorViento(8, 90, u).color, 'verde');
   assert.equal(colorViento(9, 90, u).color, 'amarillo');
   assert.equal(colorViento(16, 90, u).color, 'rojo');
-  assert.equal(colorViento(9, 19, u).color, 'verde', '19° ya no es terral, 9 km/h < 12');
+  assert.equal(colorViento(9, 19, u).color, 'verde', '19° ya no es terral, 9 km/h < 15');
   assert.equal(colorViento(9, 20, u).color, 'amarillo', '20° es terral');
   assert.equal(colorViento(9, 160, u).color, 'amarillo', '160° es terral');
   assert.equal(colorViento(9, 161, u).color, 'verde');
@@ -108,7 +109,7 @@ test('evaluarHora: el peor factor manda y datos faltantes no dan verde', () => {
   const ctx = { umbrales: u, nivelDhn: 'ligero', estado: 'ok', tsunamiAlerta: false };
   const bueno = { hora: '2026-10-09T07:00', hs: 0.5, tp: 9, vientoKmh: 6, dirViento: 200 };
   assert.equal(evaluarHora(bueno, ctx).color, 'verde');
-  assert.equal(evaluarHora({ ...bueno, vientoKmh: 25 }, ctx).color, 'rojo');
+  assert.equal(evaluarHora({ ...bueno, vientoKmh: 30 }, ctx).color, 'rojo');
   assert.equal(evaluarHora({ ...bueno, hs: null }, ctx).color, 'amarillo');
   assert.equal(evaluarHora({ ...bueno, vientoKmh: null }, ctx).color, 'amarillo');
   assert.equal(evaluarHora(bueno, { ...ctx, nivelDhn: 'moderado' }).color, 'amarillo');
@@ -129,15 +130,15 @@ const evaluar = (id, horasCrudas, extra = {}) =>
 test('playa-día: bloque verde de la mañana y el viento rompe la tarde', () => {
   const r = evaluar('yuyos', dia([
     [12, 0.5, 9, 5, 200], [13, 0.5, 9, 6, 200], [14, 0.5, 9, 7, 200],
-    [15, 0.5, 9, 14, 200], [16, 0.5, 9, 18, 200],
+    [15, 0.5, 9, 18, 200], [16, 0.5, 9, 22, 200],
   ]));
   assert.equal(r.color, 'verde');
   assert.deepEqual([r.bloque.desde, r.bloque.hasta], [12, 15]);
-  assert.match(r.motivo, /^Verde 12–15 h\. Luego: viento de 14 km\/h/);
+  assert.match(r.motivo, /^Verde 12–15 h\. Luego: viento de 18 km\/h/);
 });
 
 test('playa-día: una hora verde aislada no cuenta como bloque', () => {
-  const r = evaluar('yuyos', dia([[12, 0.5, 9, 5, 200], [13, 0.5, 9, 25, 200], [14, 0.5, 9, 5, 200]]));
+  const r = evaluar('yuyos', dia([[12, 0.5, 9, 5, 200], [13, 0.5, 9, 30, 200], [14, 0.5, 9, 5, 200]]));
   assert.equal(r.bloque, null);
   assert.equal(r.color, 'rojo');
   assert.match(r.motivo, /^No apto/);
@@ -219,9 +220,9 @@ test('playa-día: con bloque el estado es ok', () => {
 });
 
 test('playa-día: sin bloque, el motivo es la causa roja y no una razón verde', () => {
-  const r = evaluar('yuyos', dia([[12, 0.5, 9, 5, 200], [13, 0.5, 9, 25, 200], [14, 0.5, 9, 5, 200]]));
+  const r = evaluar('yuyos', dia([[12, 0.5, 9, 5, 200], [13, 0.5, 9, 30, 200], [14, 0.5, 9, 5, 200]]));
   assert.equal(r.estado, 'ok');
-  assert.match(r.motivo, /^No apto: viento de 25 km\/h/);
+  assert.match(r.motivo, /^No apto: viento de 30 km\/h/);
 });
 
 test('playa-día: aviso vencido -> tope amarillo y nota con la fecha de vencimiento', () => {
@@ -282,7 +283,7 @@ test('oleaje DHN: el 9/10 baja de Medio a Leve a las 12 h (La Punta y el sur com
   const r = resumen('2026-10-09');
   assert.deepEqual(grupoDe(r, 'Yuyos').segmentos, [
     { desde: 6, hasta: 12, nivel: 'moderado' },
-    { desde: 12, hasta: 17, nivel: 'ligero' },
+    { desde: 12, hasta: 19, nivel: 'ligero' },
   ]);
   assert.equal(grupoDe(r, 'Yuyos').texto, 'Medio hasta las 12 h, luego Leve');
   assert.equal(grupoDe(r, 'Yuyos').nivelMax, 'moderado');
@@ -298,10 +299,10 @@ test('oleaje DHN: La Punta y las otras tres van en grupos distintos (tramos dist
 
 test('oleaje DHN: un día entero en un solo nivel', () => {
   const g = grupoDe(resumen('2026-10-08'), 'Yuyos');
-  assert.deepEqual(g.segmentos, [{ desde: 6, hasta: 17, nivel: 'moderado' }]);
-  assert.equal(g.texto, 'Medio de 6 a 17 h');
+  assert.deepEqual(g.segmentos, [{ desde: 6, hasta: 19, nivel: 'moderado' }]);
+  assert.equal(g.texto, 'Medio de 6 a 19 h');
   const leve = grupoDe(resumen('2026-10-11'), 'Yuyos');
-  assert.equal(leve.texto, 'Leve de 6 a 17 h');
+  assert.equal(leve.texto, 'Leve de 6 a 19 h');
   assert.equal(leve.nivelMax, 'ligero');
 });
 
@@ -321,7 +322,7 @@ test('oleaje DHN: tres niveles seguidos', () => {
 
 test('oleaje DHN: antes del primer punto del aviso es Normal', () => {
   const g = grupoDe(resumen('2026-10-06'), 'Yuyos');
-  assert.equal(g.texto, 'Normal de 6 a 17 h');
+  assert.equal(g.texto, 'Normal de 6 a 19 h');
   assert.equal(g.nivelMax, 'normal');
 });
 
@@ -405,11 +406,11 @@ test('estadoDia ninguna: describe el mar con el grado y la causa de la mejor pla
 });
 
 test('estadoDia ninguna: con olas calmas pero sin bloque la causa es el motivo (p. ej. el viento)', () => {
-  const ventoso = evaluar('yuyos', dia([[12, 0.5, 8, 25, 200], [13, 0.5, 8, 25, 200]]));
+  const ventoso = evaluar('yuyos', dia([[12, 0.5, 8, 30, 200], [13, 0.5, 8, 30, 200]]));
   const e = estadoDia([ventoso]);
   assert.equal(e.tipo, 'ninguna');
   assert.equal(e.grado, 'calmo');
-  assert.equal(e.causa, 'No apto: viento de 25 km/h');
+  assert.equal(e.causa, 'No apto: viento de 30 km/h');
 });
 
 // ---------- Factor de ola por playa (el modelo da la ola de mar abierto, no la de la zona tranquila) ----------
@@ -540,9 +541,9 @@ test('motivoHora: vacío si es verde; si no, la(s) razón(es) del peor color', (
   const ctx = { umbrales: u, nivelDhn: 'ligero', estado: 'ok', tsunamiAlerta: false };
   const base = { hora: '2026-10-10T07:00', hs: 0.5, tp: 9, vientoKmh: 6, dirViento: 200, rafagaKmh: 15 };
   assert.equal(motivoHora(evaluarHora(base, ctx)), '');
-  assert.equal(motivoHora(evaluarHora({ ...base, vientoKmh: 15 }, ctx)), 'Viento de 15 km/h');
-  assert.equal(motivoHora(evaluarHora({ ...base, hs: 1.5, vientoKmh: 15 }, ctx)), 'Olas de 1,5 m, demasiado altas');
-  assert.equal(motivoHora(evaluarHora({ ...base, vientoKmh: 15, rafagaKmh: 30 }, ctx)), 'Viento de 15 km/h · Ráfagas de 30 km/h');
+  assert.equal(motivoHora(evaluarHora({ ...base, vientoKmh: 18 }, ctx)), 'Viento de 18 km/h');
+  assert.equal(motivoHora(evaluarHora({ ...base, hs: 1.5, vientoKmh: 18 }, ctx)), 'Olas de 1,5 m, demasiado altas');
+  assert.equal(motivoHora(evaluarHora({ ...base, vientoKmh: 18, rafagaKmh: 30 }, ctx)), 'Viento de 18 km/h · Ráfagas de 30 km/h');
 });
 
 // ---------- Config: orientación y Yuyos en Barranco ----------
@@ -570,9 +571,9 @@ test('limitante: con olas bajas y ráfagas peligrosas, el factor que limita el d
 
 test('limitante: elige el factor más repetido del peor color', () => {
   const horas = [
-    { hora: '2026-10-09T12:00', hs: 0.5, tp: 9, vientoKmh: 25, dirViento: 200, rafagaKmh: 45 },
-    { hora: '2026-10-09T13:00', hs: 0.5, tp: 9, vientoKmh: 25, dirViento: 200, rafagaKmh: 15 },
-    { hora: '2026-10-09T14:00', hs: 0.5, tp: 9, vientoKmh: 25, dirViento: 200, rafagaKmh: 15 },
+    { hora: '2026-10-09T12:00', hs: 0.5, tp: 9, vientoKmh: 30, dirViento: 200, rafagaKmh: 45 },
+    { hora: '2026-10-09T13:00', hs: 0.5, tp: 9, vientoKmh: 30, dirViento: 200, rafagaKmh: 15 },
+    { hora: '2026-10-09T14:00', hs: 0.5, tp: 9, vientoKmh: 30, dirViento: 200, rafagaKmh: 15 },
   ];
   assert.equal(evaluar('yuyos', horas).limitante.factor, 'viento', 'viento rojo en 3 horas, ráfagas rojas en 1');
 });

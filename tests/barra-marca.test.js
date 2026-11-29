@@ -63,3 +63,10 @@ test('estilos: la barra empieza oculta, entra y sale con transición y respeta "
   assert.match(regla('.barra-marca.visible'), /visibility: visible; opacity: 1; transform: none; transition-delay: 0s;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.barra-marca, \.barra-marca > a \{ transform: none; \}/);
 });
+
+test('ventana de remo: de 6 a 19 h; el texto sale del config', () => {
+  assert.deepEqual(JSON.parse(leer('../site/config.json')).ventana, { horaInicio: 6, horaFin: 19 });
+  const app = leer('../site/js/app.js');
+  assert.doesNotMatch(app, /de 6 a 17 h/);
+  assert.ok(app.includes('La ventana de remo es de ${estado.config.ventana.horaInicio} a ${estado.config.ventana.horaFin} h'));
+});
