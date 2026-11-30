@@ -127,7 +127,7 @@ test('app.js usa esa regla y avisa que el riesgo podría ser rojo', () => {
 test('la lectura horaria lee solo el DHN (temperatura y grifos siguen con la diaria)', () => {
   assert.match(leer('../deploy/vps/actualizar.sh'), /node job\/run\.js "\$@"/);
   const run = leer('../job/run.js');
-  const corte = run.indexOf("if (process.argv.includes('--solo-dhn')) return;");
+  const corte = run.indexOf("if (process.argv.includes('--solo-dhn')) {");
   assert.ok(corte > run.indexOf('fs.writeFileSync(DESTINO'), 'primero se escribe dhn.json');
   assert.ok(corte < run.indexOf('await escribirTempMar'), 'y se corta antes de lo demás');
 });

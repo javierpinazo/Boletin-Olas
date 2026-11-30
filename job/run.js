@@ -1,9 +1,10 @@
 // Descarga el aviso de oleaje y los boletines de sismo/tsunami del DHN y escribe data/dhn.json.
 // Uso: node job/run.js   (lo ejecuta GitHub Actions; también sirve a mano)
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { construirDhn } from './construir-dhn.js';
+import { leerNovedades } from './dhn-novedades.js';
 import { escribirTempMar } from './temp-mar.js';
 import { escribirGrifos } from './grifos.js';
 
@@ -21,18 +22,28 @@ async function bajar(url) {
   return new TextDecoder('utf-8').decode(await r.arrayBuffer());
 }
 
+// Los archivos que deciden cómo se lee el DHN: si cambian, se vuelve a procesar aunque el DHN no haya publicado nada.
+const LECTOR = ['job/dhn-novedades.js', 'job/construir-dhn.js', 'job/parse-aviso.js', 'job/parse-tsunami.js', 'job/html.js', 'job/tiempo.js', 'site/js/lugares.js'];
+const versionLector = () => createHash('sha256').update(LECTOR.map((f) => fs.readFileSync(path.join(RAIZ, f), 'utf8')).join('')).digest('hex');
+
 async function principal() {
   const [htmlAvisos, htmlTsunami] = await Promise.all([bajar(URL_AVISOS), bajar(URL_TSUNAMI)]);
   const previo = fs.existsSync(DESTINO) ? JSON.parse(fs.readFileSync(DESTINO, 'utf8')) : null;
-  const dhn = construirDhn({ htmlAvisos, htmlTsunami, previo, ahora: new Date() });
+  const { dhn, cambio } = leerNovedades({ htmlAvisos, htmlTsunami, previo, ahora: new Date(), version: versionLector() });
   fs.mkdirSync(path.dirname(DESTINO), { recursive: true });
   fs.writeFileSync(DESTINO, `${JSON.stringify(dhn, null, 2)}\n`);
-  console.log(
-    `dhn.json escrito: aviso ${dhn.aviso?.numero ?? 'ninguno'}, parseError=${dhn.parseError}, ${dhn.tsunami.length} boletín(es) de sismo`,
-  );
-  if (dhn.parseError) console.warn(`Aviso no entendido: ${dhn.avisoCrudo.motivo}`);
+  if (cambio) {
+    console.log(
+      `dhn.json escrito: aviso ${dhn.aviso?.numero ?? 'ninguno'}, parseError=${dhn.parseError}, ${dhn.tsunami.length} boletín(es) de sismo`,
+    );
+    if (dhn.parseError) console.warn(`Aviso no entendido: ${dhn.avisoCrudo.motivo}`);
+  }
   // La lectura de cada hora es solo el DHN; la temperatura del mar y los grifos van con la diaria y al abrir la página.
-  if (process.argv.includes('--solo-dhn')) return;
+  if (process.argv.includes('--solo-dhn')) {
+    // Código 3: sin novedades; actualizar.sh no reconstruye el sitio.
+    if (!cambio) process.exitCode = 3;
+    return;
+  }
   const config = JSON.parse(fs.readFileSync(path.join(RAIZ, 'site', 'config.json'), 'utf8'));
   const { zonas } = JSON.parse(fs.readFileSync(path.join(RAIZ, 'site', 'playas.json'), 'utf8'));
   await escribirTempMar(zonas, path.join(RAIZ, 'data', 'temp-mar.json'));

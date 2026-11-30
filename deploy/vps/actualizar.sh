@@ -20,6 +20,18 @@ if ! flock -n 9; then
 fi
 
 export PATH="/usr/local/bin:/usr/bin:/bin"
-nice -n 10 /usr/bin/node job/run.js "$@"
+estado=0
+nice -n 10 /usr/bin/node job/run.js "$@" || estado=$?
+# 3 = el DHN no publicó nada nuevo: no se reconstruye nada; solo se publica la hora de esta comprobación, sin la cual
+# la app creería a las 3 h que los datos están viejos.
+if [ "$estado" -eq 3 ]; then
+  cp data/dhn.json _site/data/dhn.json.tmp
+  mv _site/data/dhn.json.tmp _site/data/dhn.json
+  echo "DHN sin novedades $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  exit 0
+fi
+if [ "$estado" -ne 0 ]; then
+  exit "$estado"
+fi
 nice -n 10 /usr/bin/node scripts/build-site.mjs
 echo "OK $(date -u +%Y-%m-%dT%H:%M:%SZ)"

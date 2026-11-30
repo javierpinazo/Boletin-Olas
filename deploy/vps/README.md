@@ -122,3 +122,8 @@ Además de la diaria de las 6:00 y la de abrir la página, el cron de `PayHub` l
 
 Si el DHN publica un aviso que el programa no entiende, `parseError` queda en `true`: la app lo dice, enlaza y muestra
 el texto, y no pasa de amarillo (el riesgo real podría ser rojo). Mira en el registro la línea `Aviso no entendido`.
+
+**Solo se procesa si hay novedades:** `job/dhn-novedades.js` compara una huella del título y el texto de los avisos de
+oleaje y boletines de sismo (y de la versión del programa que los lee). Sin cambios, no se procesa ni se arma el sitio:
+solo se actualiza `generadoEn` (la hora de la comprobación) en `data/dhn.json` y se copia ese archivo a `_site`. En el
+registro aparece `DHN sin novedades`.
