@@ -1,5 +1,6 @@
 import { horasDelDia, ahoraLima, mareasDelDia } from './mar.js';
 import { cargarMarServidor, estadoMar } from './mar-servidor.js';
+import { diaDeOleaje } from './oleaje-dia.js';
 import {
   evaluarPlayaDia, evaluarTsunami, estadoDhn, estadoDia, resultadoSinMar, alertaOleaje, resumenOleajeDia, ETIQUETA_NIVEL,
   describirSinBloque, motivoHora, gradoMar, colorRafaga, esTerral, colorSegunPerfil, numeroVelocidad, COLOR_GRADO, ETIQUETA_GRADO,
@@ -231,32 +232,35 @@ const PASOS_OLEAJE = [['normal', 'Oleaje Normal', 'verde'], ['ligero', 'Leve', '
 // Nivel de oleaje anómalo del día según el aviso del DHN (lo usan el bloque y "Comparte el día").
 function infoOleaje(oleaje) {
   const { dhn, ahoraMs, config } = estado;
-  const sinDatos = !oleaje && estadoDhn(dhn, ahoraMs, config.umbrales) !== 'ok';
-  const orden = ['normal', 'ligero', 'moderado', 'fuerte', 'muy fuerte'];
-  const nivelDia = oleaje
-    ? oleaje.grupos.map((g) => g.nivelMax).filter(Boolean).reduce((a, b) => (orden.indexOf(b) > orden.indexOf(a) ? b : a), 'normal')
-    : 'normal';
+  const { sinDatos, motivo, nivelDia } = diaDeOleaje(oleaje, estadoDhn(dhn, ahoraMs, config.umbrales));
   const normal = nivelDia === 'normal';
   const unico = oleaje && oleaje.grupos.every((g) => g.texto === oleaje.grupos[0].texto);
-  return { sinDatos, nivelDia, normal, unico };
+  return { sinDatos, motivo, nivelDia, normal, unico };
 }
 
+// Qué decir cuando no se sabe cómo estará el oleaje.
+const SIN_OLEAJE = {
+  ilegible: ['Hay un aviso nuevo del DHN que no pude leer', 'El riesgo real podría ser rojo. Lee el aviso antes de salir.'],
+  'sin-vigente': ['Sin aviso vigente del DHN para este día', 'Revisa dhn.mil.pe antes de salir.'],
+  'sin-datos': ['Sin datos del aviso del DHN', 'Revisa dhn.mil.pe antes de salir.'],
+};
+
 function bloqueOleaje(oleaje) {
-  const { sinDatos, nivelDia, normal } = infoOleaje(oleaje);
+  const { sinDatos, motivo, nivelDia, normal } = infoOleaje(oleaje);
   const actual = nivelDia === 'muy fuerte' ? 'fuerte' : nivelDia;
   const color = colorNivel(nivelDia);
   const titular = sinDatos
-    ? 'Sin datos del aviso del DHN'
+    ? SIN_OLEAJE[motivo][0]
     : normal ? 'Día normal: sin oleaje anómalo' : `Oleaje anómalo ${ETIQUETA_NIVEL[nivelDia].toLowerCase()}`;
   const subtitulo = sinDatos
-    ? 'Revisa dhn.mil.pe antes de salir.'
+    ? SIN_OLEAJE[motivo][1]
     : normal
       ? 'El DHN no tiene avisos de oleaje anómalo para este día.'
       : null;
   const medidor = el('div', { class: 'medidor', role: 'img', 'aria-label': `Oleaje anómalo: ${titular}` },
     PASOS_OLEAJE.map(([clave, texto, c]) => el('span', { class: `paso ${c}${!sinDatos && clave === actual ? ' activo' : ''}`, text: texto })));
   const unico = oleaje && oleaje.grupos.every((g) => g.texto === oleaje.grupos[0].texto);
-  const detalle = !oleaje || normal
+  const detalle = sinDatos || normal
     ? []
     : (unico ? [{ ...oleaje.grupos[0], playas: null }] : oleaje.grupos).map((g) => el('p', { class: 'grupo' },
       g.playas ? el('span', { class: 'gris', text: `${g.playas.join(', ')}: ` }) : null,
@@ -781,13 +785,14 @@ function bannerDhn() {
   const mensajes = {
     ausente: 'No pude cargar los datos del DHN.',
     obsoleto: `Los datos del DHN llevan más de ${config.umbrales.horasMaxDhn} horas sin actualizarse.`,
-    errorParseo: 'No pude leer el último aviso del DHN.',
+    errorParseo: 'Hay un aviso nuevo del DHN que no pude leer: el riesgo real podría ser rojo.',
   };
   const crudo = dhn?.avisoCrudo;
   return el('section', { class: 'banner amarillo', role: 'status' },
     el('strong', { text: `⚠ ${mensajes[e]}` }),
     el('p', { text: 'Ninguna playa pasa de amarillo hasta que revises el aviso en dhn.mil.pe.' }),
-    crudo ? el('details', {}, el('summary', { text: crudo.titulo }), el('pre', { text: crudo.texto })) : null);
+    e === 'errorParseo' && crudo?.url ? el('p', {}, el('a', { href: crudo.url, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir el aviso en dhn.mil.pe' })) : null,
+    crudo ? el('details', e === 'errorParseo' ? { open: '' } : {}, el('summary', { text: crudo.titulo }), el('pre', { text: crudo.texto })) : null);
 }
 
 function pestanas() {

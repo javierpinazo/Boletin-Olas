@@ -6,10 +6,10 @@ export class AvisoNoEntendido extends Error {}
 
 const sinTildes = (s) => quitarTildes(s).toLowerCase();
 
-// "NRO. 39-26", "NRO. 25 - 26", "Nro. 25-26", "N° 45-25", "Nº 25-26" -> { numero: '39-26', orden }.
+// "NRO. 39-26", "NRO. 25 - 26", "Nro. 25-26", "N° 45-25", "Nº 25-26", "N.° 52-26" -> { numero: '39-26', orden }.
 // `orden` (año·1000 + número) sirve para elegir el aviso más nuevo; el job y el parser comparten esta lectura.
 export function numeroDeTitulo(titulo) {
-  const m = titulo.match(/\bn(?:ro|°|º)\.?\s*(\d+)\s*-\s*(\d+)/i);
+  const m = titulo.match(/\bn(?:ro|\.?\s*[°º])\.?\s*(\d+)\s*-\s*(\d+)/i);
   return m ? { numero: `${m[1]}-${m[2]}`, orden: Number(m[2]) * 1000 + Number(m[1]) } : null;
 }
 
@@ -71,6 +71,75 @@ function resolverSemana(semana, referencia) {
   throw new AvisoNoEntendido(`No ubico el ${semana} desde ${referencia}`);
 }
 
+// ---------- Redacción narrativa (desde el 52-26) ----------
+// "…incrementándose a moderado durante la tarde", "…episodios de fuerte intensidad entre la tarde del mismo día y la
+// madrugada del miércoles 2". Una hora sin número de día se refiere al último día mencionado antes en el texto (no a
+// la emisión). Ante cualquier duda se rechaza el aviso: mejor decir que no se pudo leer que adivinar una hora.
+const RE_NARRATIVA = /\bdurante la (?:madrugada|manana|tarde|noche)\b|episodios de|\bentre la (?:madrugada|manana|tarde|noche)\b/;
+const PARTE = '(madrugada|manana|tarde|noche)';
+const SEMANA = '(lunes|martes|miercoles|jueves|viernes|sabado|domingo)';
+const REFERENCIA = `(?: del?)?(?: ${SEMANA}\\b)?(?: (\\d{1,2})\\b)?(?: de [a-z]+\\b)?( ?(?:del )?mismo dia)?`;
+const RE_MOMENTO = new RegExp(`\\b(desde|a partir de|durante|en|entre) (?:la |el )?${PARTE}\\b${REFERENCIA}`);
+const RE_FIN_DE_RANGO = new RegExp(`^ y (?:la |el )?${PARTE}\\b${REFERENCIA}`);
+const RE_DIA = new RegExp(`\\b${SEMANA} (\\d{1,2})\\b`, 'g');
+const DURA_PARTE = 6; // horas
+
+function parsearNarrativa(t, emision, clausula) {
+  const rechazar = (motivo) => {
+    throw new AvisoNoEntendido(`${motivo}: "${clausula}"`);
+  };
+  const marcas = [...t.matchAll(RE_NIVEL)];
+  // Último día con número escrito antes de la posición `hasta`.
+  const ultimoDia = (hasta) => {
+    const m = [...t.slice(0, hasta).matchAll(RE_DIA)].pop();
+    return m ? resolverDia(Number(m[2]), m[1], emision) : null;
+  };
+  const resolver = ([semana, numero], posicion) => {
+    if (numero) return resolverDia(Number(numero), semana ?? null, emision);
+    const anterior = ultimoDia(posicion);
+    if (!anterior) rechazar('Hora sin día conocido');
+    return semana ? resolverSemana(semana, anterior) : anterior;
+  };
+  const linea = [];
+  const agregar = (nivel, desde) => {
+    if (linea.length && desde < linea[linea.length - 1].desde) rechazar('Línea de tiempo desordenada');
+    linea.push({ nivel, desde });
+  };
+  let finDeRango = null; // { desde, nivel }: al acabar un "entre … y …" se vuelve al nivel anterior
+  marcas.forEach((marca, i) => {
+    const inicio = marca.index + marca[0].length;
+    const segmento = t.slice(inicio, marcas[i + 1]?.index ?? t.length);
+    // "Persiste el oleaje …" ya está presente al emitirse: una hora que venga después es de lo que sigue.
+    const persiste = i === 0 && /persist/.test(t.slice(0, marca.index));
+    const m = persiste ? null : RE_MOMENTO.exec(segmento);
+    const nivel = marca[0] === 'condiciones normales' ? 'normal' : marca[0];
+    if (!m) {
+      if (i > 0) rechazar(`Nivel "${marca[0]}" sin momento de inicio`);
+      agregar(nivel, instanteLima(emision, 0)); // "Persiste el oleaje …": ya presente al emitirse
+      return;
+    }
+    const posicion = inicio + m.index;
+    const fecha = resolver([m[3], m[4]], posicion);
+    const desde = instanteLima(fecha, HORA_PARTE[m[2]]);
+    if (finDeRango && desde > finDeRango.desde) agregar(finDeRango.nivel, finDeRango.desde);
+    finDeRango = null;
+    const previo = linea[linea.length - 1]?.nivel;
+    agregar(nivel, desde);
+    if (m[1] !== 'entre') return;
+    const resto = segmento.slice(m.index + m[0].length);
+    const fin = RE_FIN_DE_RANGO.exec(resto);
+    if (!fin || !previo) rechazar('Rango de horas que no entiendo');
+    const finPosicion = posicion + m[0].length;
+    const fechaFin = fin[3] ? resolver([fin[2], fin[3]], finPosicion) : fin[2] ? resolverSemana(fin[2], fecha) : fecha;
+    const horaFin = HORA_PARTE[fin[1]] + DURA_PARTE;
+    const hasta = horaFin === 24 ? instanteLima(sumarDias(fechaFin, 1), 0) : instanteLima(fechaFin, horaFin);
+    if (hasta <= desde) rechazar('Rango de horas al revés');
+    finDeRango = { desde: hasta, nivel: previo };
+  });
+  if (finDeRango) agregar(finDeRango.nivel, finDeRango.desde);
+  return linea;
+}
+
 // "Persistencia de oleaje ligero ... incrementando a moderado desde la noche del mismo día y
 // decreciendo a ligero desde la tarde del viernes 09 de octubre" -> línea de tiempo de niveles.
 // Devuelve null si la cláusula no menciona niveles de oleaje.
@@ -78,6 +147,7 @@ export function parsearLinea(clausula, emision) {
   const t = sinTildes(clausula);
   const marcas = [...t.matchAll(RE_NIVEL)];
   if (marcas.length === 0) return null;
+  if (RE_NARRATIVA.test(t)) return parsearNarrativa(t, emision, clausula);
   const linea = [];
   let fechaPrevia = null;
   marcas.forEach((marca, i) => {
@@ -122,7 +192,7 @@ function leerLimites(etiqueta) {
   const t = sinTildes(etiqueta)
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/^litoral \w+ \(?zona /, '')
+    .replace(/^litoral \w+ \((?:zona )?|^litoral \w+ zona /, '')
     .replace(/^\(?zona /, '')
     .replace(/^.*?(?=al sur de )/, ''); // "Arribo Al sur de Salaverry…" (errata del DHN en 36-26)
   const m = t.match(/^(al sur de |de )?([a-z ]+?) hasta ([a-z ]+?)\)?$/);

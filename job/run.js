@@ -31,6 +31,8 @@ async function principal() {
     `dhn.json escrito: aviso ${dhn.aviso?.numero ?? 'ninguno'}, parseError=${dhn.parseError}, ${dhn.tsunami.length} boletín(es) de sismo`,
   );
   if (dhn.parseError) console.warn(`Aviso no entendido: ${dhn.avisoCrudo.motivo}`);
+  // La lectura de cada hora es solo el DHN; la temperatura del mar y los grifos van con la diaria y al abrir la página.
+  if (process.argv.includes('--solo-dhn')) return;
   const config = JSON.parse(fs.readFileSync(path.join(RAIZ, 'site', 'config.json'), 'utf8'));
   const { zonas } = JSON.parse(fs.readFileSync(path.join(RAIZ, 'site', 'playas.json'), 'utf8'));
   await escribirTempMar(zonas, path.join(RAIZ, 'data', 'temp-mar.json'));

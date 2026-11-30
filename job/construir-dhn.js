@@ -10,10 +10,14 @@ const numeroAviso = (titulo) => numeroDeTitulo(titulo)?.orden ?? -1; // año*100
 
 // htmlAvisos / htmlTsunami: HTML de las páginas del portal. previo: dhn.json anterior o null.
 export function construirDhn({ htmlAvisos, htmlTsunami, previo = null, ahora }) {
-  const oleaje = separarItems(htmlAvisos)
-    .filter((i) => /AVISO ESPECIAL DE OLEAJE/i.test(i.titulo))
-    .sort((a, b) => numeroAviso(b.titulo) - numeroAviso(a.titulo));
-  if (oleaje.length === 0) throw new Error('La página de avisos no trae ningún aviso de oleaje');
+  const enPagina = separarItems(htmlAvisos).filter((i) => /AVISO ESPECIAL DE OLEAJE/i.test(i.titulo));
+  if (enPagina.length === 0) throw new Error('La página de avisos no trae ningún aviso de oleaje');
+  const oleaje = [...enPagina].sort((a, b) => numeroAviso(b.titulo) - numeroAviso(a.titulo));
+  // Un aviso sin número reconocible quedaría último y se tomaría el anterior sin decir nada. Si es más nuevo (id del
+  // portal mayor o, sin id, más arriba en la página), pasa al frente: al no poder leerlo se avisa.
+  const posterior = (a, b) => (a.id && b.id ? Number(a.id) > Number(b.id) : enPagina.indexOf(a) < enPagina.indexOf(b));
+  const sinNumero = enPagina.find((i) => numeroAviso(i.titulo) === -1 && posterior(i, oleaje[0]));
+  if (sinNumero) oleaje.unshift(sinNumero);
 
   let aviso = null;
   let avisoCrudo = null;

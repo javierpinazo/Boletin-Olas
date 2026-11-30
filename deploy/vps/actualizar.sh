@@ -20,6 +20,6 @@ if ! flock -n 9; then
 fi
 
 export PATH="/usr/local/bin:/usr/bin:/bin"
-nice -n 10 /usr/bin/node job/run.js
+nice -n 10 /usr/bin/node job/run.js "$@"
 nice -n 10 /usr/bin/node scripts/build-site.mjs
 echo "OK $(date -u +%Y-%m-%dT%H:%M:%SZ)"

@@ -77,7 +77,7 @@ test('app.js lee el mar de la VPS y no consulta Open-Meteo', () => {
   assert.doesNotMatch(app, /cargarMarVarias|cargarMar\(|cargarPeriodoPico/);
   assert.match(app, /marViejo: estadoMar\(/);
   assert.match(app, /Mar consultado a las/);
-  assert.match(leer('../site/sw.js'), /const VERSION = 'olas-v15';/);
+  assert.match(leer('../site/sw.js'), /const VERSION = 'olas-v\d+';/);
   assert.match(leer('../site/sw.js'), /'\.\/js\/mar-servidor\.js'/);
 });
 

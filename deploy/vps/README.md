@@ -111,3 +111,14 @@ no muestra nada en verde.
 - **Primera vez:** generar las copias (`node job/run-mar.js`) **antes** de publicar la app que las lee.
 - **Ver que funciona:** `tail /home/PayHub/boletin-olas-mar.log` y `curl -s https://olaspaddle.duckdns.org/data/mar/yuyos.json | head -c 60`.
 - **Licencia:** el plan gratuito de Open-Meteo es solo para uso no comercial.
+
+## Lectura del DHN cada hora (2026-11-30)
+
+Además de la diaria de las 6:00 y la de abrir la página, el cron de `PayHub` lee el DHN cada hora (solo el DHN):
+
+```bash
+5 * * * * /opt/boletin-olas/deploy/vps/actualizar.sh --solo-dhn >> /home/PayHub/boletin-olas-cron.log 2>&1
+```
+
+Si el DHN publica un aviso que el programa no entiende, `parseError` queda en `true`: la app lo dice, enlaza y muestra
+el texto, y no pasa de amarillo (el riesgo real podría ser rojo). Mira en el registro la línea `Aviso no entendido`.
