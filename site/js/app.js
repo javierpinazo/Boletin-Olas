@@ -18,6 +18,8 @@ import { cercanas, zonasDe, conGrifos } from './catalogo.js';
 import { leerMisPlayas, playasAVer, playasACargar, guardarMisPlayas } from './mis-playas.js';
 import { panelSelector } from './selector.js';
 import { barraVisible } from './barra-marca.js';
+import { URL_AVISOS, vistaAvisos, pronosticoDelDia, localidadesDe, tocaReleer } from './senamhi.js';
+import { cargarAvisos, cargarPronosticos } from './senamhi-cargar.js';
 
 const SIMBOLO = { verde: '✔', amarillo: '⚠', naranja: '▲', rojo: '✖' };
 const ETIQUETA = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
@@ -70,6 +72,8 @@ const estado = {
   // estado.consultado son los de las playas del deporte abierto, en su orden. editando: ya se cambió la lista con el
   // panel abierto.
   listas: null, marPorId: new Map(), consultado: [], consultadoPorId: new Map(), editando: false,
+  // SENAMHI se consulta aparte del resto. avisos: undefined consultando, null sin lectura; pronósticos por localidad.
+  senamhi: { avisos: undefined, pronosticos: new Map(), intento: 0, turno: 0 },
 };
 if (deporteDeHash(location.hash)) guardarDeporte(almacen(), estado.deporte);
 
@@ -141,7 +145,32 @@ async function iniciar({ forzar = false, silencioso = false } = {}) {
   estado.sinConexion = Boolean(mar?.vencido);
   estado.diaCargado = ahoraLima(estado.ahoraMs).slice(0, 10);
   pintar();
+  cargarSenamhi({ forzar });
   refrescar({ forzar });
+}
+
+// Pronóstico y avisos de SENAMHI: no retrasan la pantalla; al llegar cada grupo se actualizan sus huecos. Si
+// mientras tanto empezó otra consulta (otras playas u otro deporte), la respuesta vieja se descarta.
+function cargarSenamhi({ forzar = false } = {}) {
+  const turno = (estado.senamhi.turno += 1);
+  estado.senamhi.intento = Date.now();
+  const alLlegar = (guardar) => (dato) => {
+    if (turno !== estado.senamhi.turno) return;
+    guardar(dato);
+    repintarSenamhi();
+  };
+  const a = almacen();
+  cargarAvisos(a, { forzar }).then(alLlegar((avisos) => { estado.senamhi.avisos = avisos; }));
+  cargarPronosticos(a, localidadesDe(estado.config.playas, estado.catalogo.localidadesSenamhi ?? []), { forzar })
+    .then(alLlegar((nuevos) => { estado.senamhi.pronosticos = new Map([...estado.senamhi.pronosticos, ...nuevos]); }));
+}
+
+// Con la página abierta: vuelve a leer cuando toca y quita lo que dejó de valer (3 h los avisos, 24 h el pronóstico).
+function releerSenamhi() {
+  if (document.hidden || !estado.config) return;
+  const { avisos, intento } = estado.senamhi;
+  if (tocaReleer({ intento, fallo: avisos === null }, Date.now())) cargarSenamhi();
+  repintarSenamhi();
 }
 
 // Pide a la VPS que relea el DHN y la temperatura del mar. El servidor decide: solo lo hace si el último dato
@@ -322,6 +351,62 @@ function bloqueTemperatura() {
     diasAtraso > 7 ? el('p', { class: 'nota', text: `Atención: el último dato de temperatura del mar tiene ${diasAtraso} días.` }) : null);
 }
 
+// La edad de lo leído se mide con la hora actual, no con la de la última carga de la pantalla.
+const vistaDeAvisos = () => vistaAvisos(estado.senamhi.avisos, fechaDelDia(estado.dia), Date.now());
+const fechaDeAviso = (iso) => fechaCorta(Date.parse(`${iso}T12:00:00-05:00`));
+
+// Lo de SENAMHI va en "huecos" propios: cuando llega, se cambia solo su contenido y el resto de la pantalla (paneles
+// abiertos, buscador, posición) no se toca.
+const hueco = (id, ...contenido) => el('div', { 'data-senamhi': id }, ...contenido);
+
+function repintarSenamhi() {
+  for (const nodo of document.querySelectorAll('[data-senamhi]')) {
+    const id = nodo.getAttribute('data-senamhi');
+    const nuevo = id === 'avisos' ? bloqueAvisosSenamhi() : lineaPronostico(estado.catalogo.playas.find((p) => p.id === id));
+    if (nuevo.textContent !== nodo.textContent) nodo.replaceChildren(...nuevo.childNodes);
+  }
+}
+
+function avisosSenamhi(vista) {
+  if (vista.tipo === 'nada') return null;
+  return el('section', { class: 'avisos-senamhi' },
+    el('h2', { text: 'Avisos de SENAMHI en la costa' }),
+    vista.tipo === 'sin-comprobar'
+      ? el('p', { text: 'No pude comprobar los avisos de SENAMHI' })
+      : [
+        el('ul', {}, vista.avisos.map((a) => el('li', {},
+          el('strong', { text: `Aviso N.º ${a.numero}` }),
+          el('span', { text: a.titulo }),
+          el('span', { class: 'gris', text: `Del ${fechaDeAviso(a.inicio)} al ${fechaDeAviso(a.fin)}` }),
+          a.nivel ? el('span', { class: 'gris', text: `Nivel máximo del aviso: ${a.nivel}; en tu playa puede ser menor o no aplicar` }) : null))),
+        el('p', { class: 'gris pequeno', text: `Avisos generales, no por playa. No cambian el semáforo. Leídos ${momento(vista.leidoEn)}.` }),
+      ],
+    el('p', {}, el('a', { href: URL_AVISOS, target: '_blank', rel: 'noopener noreferrer', text: 'Ver avisos en SENAMHI' })));
+}
+
+// Avisos de SENAMHI relacionados con la costa. Son generales: no se sabe qué playas cubren y no cambian el semáforo.
+// Un dato inesperado de SENAMHI nunca puede dejar la pantalla sin semáforo.
+function bloqueAvisosSenamhi() {
+  try {
+    return hueco('avisos', avisosSenamhi(vistaDeAvisos()));
+  } catch (e) {
+    console.warn(`Avisos de SENAMHI: ${e.message}`);
+    return hueco('avisos', avisosSenamhi({ tipo: 'sin-comprobar' }));
+  }
+}
+
+// Pronóstico de SENAMHI para la localidad de la playa (puede abarcar una zona amplia: por eso se nombra).
+function lineaPronostico(playa) {
+  try {
+    const localidad = (estado.catalogo.localidadesSenamhi ?? []).find((l) => l.id === playa.localidadSenamhi);
+    const d = localidad && pronosticoDelDia(estado.senamhi.pronosticos.get(playa.localidadSenamhi), fechaDelDia(estado.dia), Date.now());
+    return hueco(playa.id, d ? el('p', { class: 'pronostico-senamhi', text: `SENAMHI · ${localidad.nombre}: ${d.texto} Máx. ${d.max} °C, mín. ${d.min} °C.` }) : null);
+  } catch (e) {
+    console.warn(`Pronóstico de SENAMHI: ${e.message}`);
+    return hueco(playa.id);
+  }
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 function svg(tag, attrs, ...hijos) {
   const n = document.createElementNS(SVG, tag);
@@ -410,6 +495,7 @@ function piezas() {
     horaDelMar(),
     ...perfil().avisos.map((t) => el('p', { class: 'nota gris', text: t })),
     bloqueOleaje(oleaje),
+    bloqueAvisosSenamhi(),
     bloqueTemperatura(),
     oceano ? titularOceano(resultados) : mejorOpcion(resultados),
     ...resultados.map((r) => {
@@ -816,6 +902,7 @@ function mostrarDeporte() {
   }
   aplicarDeporte();
   pintar();
+  cargarSenamhi();
 }
 
 function cambiarDeporte(id) {
@@ -979,7 +1066,8 @@ const periodoDe = (h) => (perfil().reglas.ola === 'rango' ? h.dato.tpPico ?? h.d
 
 function tarjeta(r, oleaje) {
   if (r.estado === 'sin-mar') {
-    return el('article', { class: 'playa sin-datos' }, el('h3', { text: r.playa.nombre }), el('p', { text: 'No pude obtener el mar ahora. Reintenta más tarde.' }));
+    return el('article', { class: 'playa sin-datos' }, el('h3', { text: r.playa.nombre }), lineaPronostico(r.playa),
+      el('p', { text: 'No pude obtener el mar ahora. Reintenta más tarde.' }));
   }
   const cabecera = el('div', { class: 'cabecera' },
     el('span', { class: 'nombre', text: r.playa.nombre }, nivelDePlaya(r.playa, oleaje)),
@@ -1011,7 +1099,7 @@ function tarjeta(r, oleaje) {
     if (detalles.open) estado.abiertas.add(r.playa.id);
     else estado.abiertas.delete(r.playa.id);
   });
-  return el('article', { class: 'playa' }, cabecera, avisosFicha(r), panelGrafico(r), detalles);
+  return el('article', { class: 'playa' }, cabecera, lineaPronostico(r.playa), avisosFicha(r), panelGrafico(r), detalles);
 }
 
 const pct = (v, max) => `${Math.max(6, Math.min(100, Math.round((v / max) * 100)))}%`;
@@ -1273,6 +1361,7 @@ document.addEventListener('cambio-tema', () => { if (estado.config) pintar(); })
 // pantalla ya no está al día, se vuelve a leer.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !estado.config) return;
+  releerSenamhi();
   const mar = estadoMarVisto();
   if (mar !== null && mar !== 'ok') iniciar({ silencioso: true }).catch(mostrarError);
   else if (Date.now() - estado.ultimoRefresco >= 3 * 3600_000) refrescar();
@@ -1280,6 +1369,7 @@ document.addEventListener('visibilitychange', () => {
 
 // Si la pestaña queda abierta de un día para otro, "Hoy" se recarga solo con los datos del nuevo día.
 setInterval(() => {
+  releerSenamhi();
   // Con la pestaña abierta, la copia envejece: al cambiar de estado se vuelve a leer y, mientras no esté al día,
   // cada 5 minutos. Así nunca queda en verde una pantalla con datos de más de 4 h.
   const mar = estado.config ? estadoMarVisto() : null;

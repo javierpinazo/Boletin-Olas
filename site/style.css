@@ -530,3 +530,13 @@ a.boton-itse:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
 /* En celulares queda solo el símbolo, para que el botón de ITSE entre completo. */
 @media (max-width: 439px) { .barra-inicio span { display: none; } }
 html { scroll-padding-top: 64px; }
+
+/* ---------- SENAMHI: información de apoyo, sin colores de nivel ni de semáforo ---------- */
+.avisos-senamhi { background: var(--tarjeta); color: var(--texto); border: 1px solid var(--borde); border-radius: 12px; padding: 12px 16px; }
+.avisos-senamhi h2 { margin: 0 0 8px; font-size: .8rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.avisos-senamhi ul { list-style: none; margin: 0; padding: 0; }
+.avisos-senamhi li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--borde); font-size: .9rem; }
+.avisos-senamhi p { margin: 6px 0 0; }
+.avisos-senamhi a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acento); }
+.pronostico-senamhi { margin: 0 0 10px; font-size: .85rem; color: var(--suave); }
+[data-senamhi]:empty { display: none; }

@@ -3,14 +3,14 @@
 //   Tras un despliegue, la versión nueva se ve a la siguiente apertura.
 // - Datos del servidor (/data/*.json, config.json, playas.json): primero la red; sin conexión, la última copia guardada.
 //   El aviso del DHN (alertas de tsunami) nunca se sirve viejo si hay red.
-// - /api/actualizar y Open-Meteo no pasan por aquí (Open-Meteo lo guarda la app 30 min en su caché).
-const VERSION = 'olas-v16';
+// - /api/actualizar, Open-Meteo y SENAMHI no pasan por aquí (lo de SENAMHI lo guarda la app 30 min en su caché).
+const VERSION = 'olas-v17';
 const APP = [
   './', './index.html', './style.css', './manifest.json', './icon.svg', './config.json', './playas.json', './clima-mar.json',
   './fonts/inter-latin.woff2', './fonts/space-grotesk-latin.woff2',
   './js/app.js', './js/tema.js', './js/mar.js', './js/score.js', './js/salidas.js', './js/lugares.js',
   './js/luna.js', './js/compartir.js', './js/cache.js',
-  './js/catalogo.js', './js/mis-playas.js', './js/selector.js', './js/barra-marca.js', './js/sports.js', './js/deporte.js', './js/pico.js', './js/mar-servidor.js', './js/oleaje-dia.js',
+  './js/catalogo.js', './js/mis-playas.js', './js/selector.js', './js/barra-marca.js', './js/sports.js', './js/deporte.js', './js/pico.js', './js/mar-servidor.js', './js/oleaje-dia.js', './js/senamhi.js', './js/senamhi-cargar.js',
 ];
 
 self.addEventListener('install', (e) => {

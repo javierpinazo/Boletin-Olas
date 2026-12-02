@@ -3,7 +3,7 @@
 Semáforo de mar y viento para deportes acuáticos en el Perú. Cada persona elige su deporte y sus playas de un catálogo del
 litoral peruano.
 
-- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y lee oleaje y viento por playa de la copia que la VPS consulta a Open-Meteo cada 3 h. Muestra un semáforo por playa y por hora (06–19 h).
+- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y lee oleaje y viento por playa de la copia que la VPS consulta a Open-Meteo cada 3 h. Muestra un semáforo por playa y por hora (06–19 h). Además, el celular lee directamente de SENAMHI el pronóstico del día por localidad y los avisos relacionados con la costa.
 - **Diseño:** `docs/superpowers/specs/2026-10-09-boletin-olas-design.md` y, para los deportes,
   `docs/superpowers/specs/2026-11-29-multideporte-design.md`
 - **Umbrales por deporte:** `site/js/sports.js`. **Lo común** (ventana, DHN, exposición de la ola, grifos):
@@ -27,6 +27,9 @@ El tsunami y el aviso del DHN valen para todos. La última pestaña usada queda 
 - Surf, Viento y Buceo usan la ola y el viento del modelo sin los factores de la zona de remo (solo la orientación).
 - La ola es de mar afuera, no la altura de la rompiente. La marea es de modelo.
 - No hay datos de visibilidad, corrientes ni calidad sanitaria del agua.
+- Los avisos de SENAMHI son generales: no se sabe qué playas cubren, el nivel es el máximo de todo el aviso y no cambian el semáforo.
+- El pronóstico de SENAMHI es por localidad (campo `localidadSenamhi` en `site/playas.json`; algunas playas no tienen). No son APIs documentadas: pueden cambiar sin aviso.
+- Como cada celular consulta a SENAMHI, esa institución recibe la IP del usuario y las localidades consultadas.
 - "De tierra" depende de la orientación de la playa, estimada en las no verificadas.
 - Algunas playas no tienen periodo pico (ECMWF); surf usa ahí el promedio y lo avisa.
 

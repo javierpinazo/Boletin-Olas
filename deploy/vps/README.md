@@ -127,3 +127,20 @@ el texto, y no pasa de amarillo (el riesgo real podría ser rojo). Mira en el re
 oleaje y boletines de sismo (y de la versión del programa que los lee). Sin cambios, no se procesa ni se arma el sitio:
 solo se actualiza `generadoEn` (la hora de la comprobación) en `data/dhn.json` y se copia ese archivo a `_site`. En el
 registro aparece `DHN sin novedades`.
+
+## SENAMHI desde el celular (2026-12-01)
+
+La VPS **no llega** a SENAMHI (la conexión no se establece), así que no hay tarea en el servidor: el navegador
+consulta `www.senamhi.gob.pe` y la CSP de nginx debe permitirlo en `connect-src`. IMARPE tampoco se puede leer desde
+la VPS (verificación de Cloudflare).
+
+Para publicar, en este orden:
+
+1. **Primero la CSP.** Mira cuál es el server block activo, guarda una copia y añade `https://www.senamhi.gob.pe` a sus
+   `connect-src`. No lo reemplaces por el del repositorio: el activo tiene el HTTPS de certbot. Luego
+   `sudo nginx -t && sudo systemctl reload nginx`.
+2. `/opt/boletin-olas/deploy/vps/actualizar-codigo.sh`.
+3. Verifica la cabecera con `curl -sI https://olaspaddle.duckdns.org/ | grep -i content-security` y prueba en un celular
+   con datos móviles: pronóstico, avisos y semáforo. Cloudflare puede tardar unos minutos.
+
+Si el código se publica antes que la CSP, la app dirá que no pudo comprobar los avisos y no mostrará pronóstico.

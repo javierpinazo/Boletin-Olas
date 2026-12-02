@@ -118,7 +118,7 @@ test('app.js usa esa regla y avisa que el riesgo podría ser rojo', () => {
   assert.match(app, /diaDeOleaje\(oleaje, estadoDhn\(dhn, ahoraMs, config\.umbrales\)\)/);
   assert.match(app, /Sin aviso vigente del DHN para este día/);
   assert.match(app, /el riesgo real podría ser rojo/);
-  assert.match(leer('../site/sw.js'), /const VERSION = 'olas-v16';/);
+  assert.match(leer('../site/sw.js'), /const VERSION = 'olas-v\d+';/);
   assert.match(leer('../site/sw.js'), /'\.\/js\/oleaje-dia\.js'/);
 });
 
