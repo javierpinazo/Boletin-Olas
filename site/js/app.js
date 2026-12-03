@@ -475,6 +475,47 @@ function climaPlaya(r) {
 }
 
 // ---------- Compartir una playa ----------
+// La imagen reproduce la ficha: toma sus cifras, colores y barras del mismo gráfico que se ve, para que no puedan
+// decir cosas distintas.
+const COLORES_FICHA = ['verde', 'amarillo', 'naranja', 'rojo', 'sol', 'neutro', 'gris'];
+const colorDeNodo = (n) => [...n.classList].find((c) => COLORES_FICHA.includes(c)) ?? 'gris';
+
+function modeloFicha(r) {
+  const g = panelGrafico(r);
+  if (!g) return { cifras: [], solAire: [], filas: [] };
+  const cifra = (n) => {
+    const valor = n.querySelector('.valor');
+    return { valor: valor.firstChild.textContent, unidad: valor.querySelector('small').textContent.trim(), etiqueta: n.querySelector('.etiqueta').textContent, color: colorDeNodo(n) };
+  };
+  const filas = [...g.querySelectorAll('.fila-graf')].filter((f) => f.querySelector('.rotulo').textContent).map((f) => {
+    const tipo = f.querySelector('.celda') ? 'celda' : 'barra';
+    const celdas = [...f.querySelector('.columnas').children].map((c) => {
+      const n = tipo === 'celda' ? c : c.querySelector('.barra');
+      return n ? { color: colorDeNodo(n), alto: tipo === 'celda' ? 1 : parseFloat(n.style.height) / 100, pasada: n.classList.contains('pasada') } : null;
+    });
+    return { rotulo: f.querySelector('.rotulo').textContent, tipo, celdas };
+  });
+  return {
+    cifras: [...g.querySelectorAll('.cifras:not(.clima) .cifra')].map(cifra),
+    solAire: [...g.querySelectorAll('.cifras.clima .cifra')].map(cifra),
+    filas,
+  };
+}
+
+// Temperatura del mar de la zona de la playa (la misma fuente que el bloque de temperatura), o null.
+function aguaDe(playa) {
+  const t = estado.tempMar?.zonas?.[playa.zonaTemp];
+  if (!t) return null;
+  const normal = estado.climaMar?.zonas?.[playa.zonaTemp]?.[diaDelAnio(t.fecha)];
+  const dif = typeof normal === 'number' ? Math.round((t.actual - normal) * 10) / 10 : null;
+  const fuente = t.fuente === 'openmeteo' ? 'Modelo Open-Meteo' : 'Satélite, mar abierto';
+  return {
+    valor: `${num1(t.actual)} °C`,
+    nota: dif === null ? null : `${dif > 0 ? '+' : dif < 0 ? '−' : '±'}${num1(Math.abs(dif))} °C sobre lo habitual`,
+    detalle: `${fuente} · ${fechaCorta(Date.parse(`${t.fecha}T12:00:00-05:00`))}`,
+  };
+}
+
 // Lo que dicen la imagen y el mensaje de una playa: lo mismo que su tarjeta para el día elegido.
 function resumenPlaya(r, oleaje) {
   const ms = Date.parse(`${fechaDelDia(estado.dia)}T12:00:00-05:00`);
@@ -490,10 +531,12 @@ function resumenPlaya(r, oleaje) {
 
   const dhn = infoOleaje(oleaje);
   const grupo = oleaje?.grupos.find((g) => g.playas.includes(r.playa.nombre));
-  let nivel = { texto: 'Sin datos: revisa dhn.mil.pe', color: 'gris' };
-  if (dhn.motivo === 'ilegible') nivel = { texto: 'Hay un aviso sin leer: revisa dhn.mil.pe', color: 'amarillo' };
-  else if (grupo?.nivelMax) nivel = { texto: ETIQUETA_NIVEL[grupo.nivelMax], color: colorNivel(grupo.nivelMax) };
-  else if (dhn.motivo === 'sin-aviso' && grupo?.tramo !== null) nivel = { texto: 'Normal', color: 'verde' };
+  // El escalón encendido es el de esta playa; sin poder saberlo, ninguno.
+  let nivel = { activo: null, nota: 'Sin datos: revisa dhn.mil.pe' };
+  if (dhn.motivo === 'ilegible') nivel = { activo: null, nota: 'Hay un aviso sin leer: revisa dhn.mil.pe' };
+  else if (grupo?.nivelMax) nivel = { activo: grupo.nivelMax, nota: grupo.texto };
+  else if (dhn.motivo === 'sin-aviso' && grupo?.tramo !== null) nivel = { activo: 'normal', nota: 'El DHN no tiene avisos para este día. Revisa dhn.mil.pe' };
+  if (estadoDhn(estado.dhn, estado.ahoraMs, estado.config.umbrales) === 'obsoleto' && nivel.activo) nivel.nota = `${nivel.nota} (datos antiguos)`;
 
   const pronostico = pronosticoDe(r.playa);
   const cielo = estado.etiquetaCielo.get(r.playa.id);
@@ -502,16 +545,19 @@ function resumenPlaya(r, oleaje) {
   // Lo que se comparte sale de la pantalla: unos avisos sin comprobar se dicen, no se callan.
   const sinComprobar = estado.senamhi.avisos === undefined || vista.tipo === 'sin-comprobar';
   const alerta = evaluarTsunami(estado.dhn?.tsunami, estado.ahoraMs).estado === 'alerta';
+  const chip = chipDePlaya(r);
   return {
     fecha: fmt(ms, { weekday: 'long', day: 'numeric', month: 'short' }),
     ...(id === 'sup' ? {} : { deporte: etiqueta }),
     playa: r.playa.nombre,
     veredicto,
     color,
+    chip: { texto: chip.textContent, color: colorDeNodo(chip) },
     alerta: alerta ? 'ALERTA del DHN por sismo/tsunami: no salgas al mar' : null,
-    horas: r.horasDia.map((h) => ({ h: Number(h.hora.slice(11, 13)), color: h.color, pasada: !r.horas.some((x) => x.hora === h.hora) })),
-    cifras: detallePlaya(r).ola ? detallePlaya(r) : null,
     oleaje: nivel,
+    agua: aguaDe(r.playa),
+    horas: Array.from({ length: estado.config.ventana.horaFin - estado.config.ventana.horaInicio }, (_, i) => estado.config.ventana.horaInicio + i),
+    ...modeloFicha(r),
     clima: pronostico ? `SENAMHI · ${pronostico.localidad.nombre}: ${pronostico.texto}` : cielo ? `${mayuscula(cielo)} (modelo)` : null,
     modelo: linea ? `Modelo: ${linea}` : null,
     avisos: sinComprobar ? '⚠ Avisos de SENAMHI sin comprobar' : avisos.length ? lineaAvisos(avisos) : null,

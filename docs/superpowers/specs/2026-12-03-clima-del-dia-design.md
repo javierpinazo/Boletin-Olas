@@ -126,3 +126,9 @@ suelta. Si no se pueden leer los avisos, lo dice cada tarjeta.
   semáforo hora a hora, ola, viento y ráfaga, oleaje del DHN, clima, avisos (o que no se comprobaron) y, si la hay, la
   alerta de tsunami. "Comparte el día" no cambia.
 
+## Rediseño de la imagen por playa (2026-12-03)
+
+El usuario la encontró poco impactante: la imagen ahora reproduce la ficha (distintivo de color, tres cifras con ícono,
+sol y aire, barras hora a hora, clima y avisos) y suma los cuatro escalones del oleaje del DHN y la temperatura del
+agua de la zona (con fuente y fecha).
+
