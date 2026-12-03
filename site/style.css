@@ -551,5 +551,9 @@ html { scroll-padding-top: 64px; }
 .clima-dia ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .clima-dia li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--borde); font-size: .9rem; }
 .clima-dia a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acento); }
+.aviso-playa { margin: 0 0 10px; font-size: .85rem; color: var(--suave); }
+.avisos-lista { list-style: none; margin: 8px 0 0; padding: 0; }
+.avisos-lista li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--borde); font-size: .9rem; }
+.playa details a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acento); }
 .pronostico-senamhi { margin: 0 0 10px; font-size: .85rem; color: var(--suave); }
 [data-senamhi]:empty { display: none; }

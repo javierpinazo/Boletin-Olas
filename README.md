@@ -3,7 +3,7 @@
 Semáforo de mar y viento para deportes acuáticos en el Perú. Cada persona elige su deporte y sus playas de un catálogo del
 litoral peruano.
 
-- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y lee oleaje y viento por playa de la copia que la VPS consulta a Open-Meteo cada 3 h. Muestra un semáforo por playa y por hora (06–19 h). Además, el celular lee directamente de SENAMHI el pronóstico del día por localidad y los avisos relacionados con la costa. El bloque "Clima del día", cerrado por defecto, resume el clima de la mejor opción (temperatura, UV, niebla, sensación y lluvia) y se expande hora a hora.
+- **Qué hace:** lee el aviso de oleaje y los boletines de sismo/tsunami del DHN (job diario) y lee oleaje y viento por playa de la copia que la VPS consulta a Open-Meteo cada 3 h. Muestra un semáforo por playa y por hora (06–19 h). Además, el celular lee directamente de SENAMHI el pronóstico del día por localidad y los avisos relacionados con la costa. El bloque "Clima del día", cerrado por defecto, resume el clima de la mejor opción (temperatura, UV, niebla, sensación y lluvia) y se expande hora a hora. Cada tarjeta de playa muestra los avisos de SENAMHI de su zona.
 - **Diseño:** `docs/superpowers/specs/2026-10-09-boletin-olas-design.md` y, para los deportes,
   `docs/superpowers/specs/2026-11-29-multideporte-design.md`
 - **Umbrales por deporte:** `site/js/sports.js`. **Lo común** (ventana, DHN, exposición de la ola, grifos):

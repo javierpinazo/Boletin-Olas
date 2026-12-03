@@ -99,3 +99,13 @@ a ancho de celular: abierto, cerrado y sin SENAMHI.
 ## Queda a criterio de quien programa
 
 Nombres, forma de guardar los datos nuevos y estilo dentro del tema actual.
+
+## Cambio pedido durante la ejecución (2026-12-03)
+
+El usuario pidió incluir los avisos de SENAMHI en la playa y quitar la tarjeta general de avisos.
+
+- Cada tarjeta de playa muestra a la vista la línea de avisos de **su** zona y, en su detalle desplegable, el título,
+  la fecha, el nivel máximo y el enlace.
+- El bloque "Clima del día" habla de una playa: sus avisos se filtran por esa playa (reemplaza al filtro por todas las
+  playas en pantalla).
+- Si no se pueden leer los avisos, lo dice el bloque, una sola vez; las tarjetas no repiten el mensaje.

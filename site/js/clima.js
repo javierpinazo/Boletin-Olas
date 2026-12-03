@@ -76,13 +76,19 @@ const ZONAS = {
   sur: ['Ica', 'Arequipa', 'Moquegua', 'Tacna'],
 };
 const ZONA = '(?:norte|centro|central|sur)\\b';
-const COSTA = new RegExp(`\\b(?:costa|litoral)\\b((?:\\s+${ZONA}(?:\\s*(?:,|\\by\\b)(?=\\s*${ZONA}))?)*)`, 'g');
+const UNION = '(?:,|-|/|\\by\\b)';
+const COSTA = new RegExp(`\\b(?:costa|litoral)\\b((?:\\s+${ZONA}(?:\\s*${UNION}\\s*(?=${ZONA}))?)*)`, 'g');
+// Una lista de zonas se entiende solo si ahí termina la frase de la costa. Con cualquier otra cosa detrás ("sur de
+// Lima", "norte chico") la zona está en duda.
+const CIERRE = /^\s*(?:$|\.|,|\(|y (?:en )?(?:la )?sierra\b)/;
 
-// Se oculta solo si cada "costa" o "litoral" del título dice sus zonas y ninguna toca a las regiones. Ante la duda,
-// se muestra. Se decide por el título, no por el mapa del aviso.
+// Se oculta solo si cada "costa" o "litoral" del título dice sus zonas y ninguna toca a las regiones, y el título no
+// nombra ninguna de ellas. Ante la duda, se muestra. Se decide por el título, no por el mapa del aviso.
 export function avisoToca(titulo, regiones) {
-  const listas = [...normalizar(titulo).matchAll(COSTA)].map((m) => m[1].match(/norte|centro|central|sur/g));
-  if (!regiones.length || !listas.length || listas.some((l) => !l)) return true;
+  const t = normalizar(titulo);
+  if (!regiones.length || regiones.some((r) => new RegExp(`\\b${normalizar(r)}\\b`).test(t))) return true;
+  const listas = [...t.matchAll(COSTA)].map((m) => (CIERRE.test(t.slice(m.index + m[0].length)) ? m[1].match(/norte|centro|central|sur/g) : null));
+  if (!listas.length || listas.some((l) => !l)) return true;
   return listas.flat().some((z) => ZONAS[z === 'central' ? 'centro' : z].some((r) => regiones.includes(r)));
 }
 
@@ -91,7 +97,8 @@ export const avisosParaPlayas = (avisos, playas) => avisos.filter((a) => avisoTo
 const PROPIOS = [...new Set(Object.values(ZONAS).flat())];
 
 export function tituloCorto(titulo) {
-  let t = titulo.replace(/\s*\(extensi[oó]n del aviso[^)]*\)/i, '').replace(/\s+y\s+sierra\b/i, '').replace(/\bsierra\s+y\s+/i, '')
+  // "y sierra" solo se quita si cierra el título: en medio, quitarlo juntaría zonas de la sierra con las de la costa.
+  let t = titulo.replace(/\s*\(extensi[oó]n del aviso[^)]*\)/i, '').trim().replace(/\s+y\s+sierra$/i, '').replace(/\ben la sierra\s+y\s+(?=costa)/i, 'en la ')
     .toLocaleLowerCase('es').trim();
   for (const nombre of PROPIOS) t = t.replace(new RegExp(`(?<![\\p{L}])${nombre.toLocaleLowerCase('es')}(?![\\p{L}])`, 'gu'), nombre);
   return t.charAt(0).toLocaleUpperCase('es') + t.slice(1);
@@ -99,7 +106,10 @@ export function tituloCorto(titulo) {
 
 export function nombreCorto(titulo) {
   const t = normalizar(titulo);
-  if (t.includes('temperatura diurna')) return 'calor de día';
+  if (t.includes('temperatura diurna')) {
+    if (t.includes('incremento')) return 'calor de día';
+    return t.includes('descenso') ? 'descenso de temperatura de día' : 'temperatura de día';
+  }
   if (/\bvientos?\b/.test(t)) return 'viento';
   if (t.includes('llovizna')) return 'llovizna';
   if (/precipitaciones|lluvia/.test(t)) return 'lluvia';

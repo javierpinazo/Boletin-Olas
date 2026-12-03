@@ -94,8 +94,7 @@ test('bloque: cerrado por defecto, recuerda si se abrió y habla de la mejor opc
   assert.match(bloque, /addEventListener\('toggle'/);
 });
 
-test('el filtro de zona usa las playas en pantalla y el clima no toca el semáforo', () => {
-  assert.match(app, /avisosParaPlayas\([^)]*estado\.config\.playas\)/);
+test('el clima no toca el semáforo', () => {
   const entre = (a, b) => app.slice(app.indexOf(a), app.indexOf(b));
   assert.doesNotMatch(entre('function evaluarTodo', 'const COLOR_NIVEL'), /clima/i);
   const score = leer('../site/js/score.js');
@@ -112,4 +111,53 @@ test('sin conexión: versión nueva con el módulo del clima', () => {
   const sw = leer('../site/sw.js');
   assert.match(sw, /const VERSION = 'olas-v18';/);
   assert.match(sw, /'\.\/js\/clima\.js'/);
+});
+
+// ---------- Avisos dentro de cada playa ----------
+test('cada playa muestra sus avisos: a la vista en la tarjeta y el detalle al desplegar', () => {
+  const tarjeta = app.slice(app.indexOf('function tarjeta(')).split('\n}\n')[0];
+  assert.match(tarjeta, /el\('article', \{ class: 'playa' \}, cabecera, lineaAvisosPlaya\(r\.playa\)/);
+  assert.match(tarjeta, /lineaPronostico\(r\.playa\),\s*detalleAvisosPlaya\(r\.playa\),/);
+  assert.match(tarjeta, /class: 'playa sin-datos'[\s\S]*?lineaAvisosPlaya\(r\.playa\)/);
+});
+
+test('los avisos de una playa se filtran por su zona, también en el bloque que la nombra', () => {
+  assert.match(app, /avisosParaPlayas\(vista\.avisos, \[playa\]\)/);
+  assert.doesNotMatch(app, /avisosParaPlayas\([^)]*estado\.config\.playas\)/);
+  assert.doesNotMatch(app, /Avisos de SENAMHI en la costa/);
+});
+
+test('al llegar SENAMHI también se actualizan los avisos de cada tarjeta sin repintar', () => {
+  const repintar = app.slice(app.indexOf('function repintarSenamhi(')).split('\n}\n')[0];
+  assert.match(repintar, /HUECOS_PLAYA/);
+  assert.doesNotMatch(repintar, /\bpintar\(\)/);
+  for (const nombre of ['lineaAvisosPlaya', 'detalleAvisosPlaya']) {
+    assert.match(app.slice(app.indexOf(`function ${nombre}(`)).split('\n}\n')[0], /huecoSeguro\(/, nombre);
+  }
+});
+
+// ---------- Hallazgos de la revisión ----------
+test('zona: una zona con apellido, guion, barra o región propia no oculta el aviso', () => {
+  for (const t of ['NIEBLA EN LA COSTA SUR DE LIMA', 'LLOVIZNA EN LA COSTA NORTE CHICO', 'LLOVIZNA EN LA COSTA SUR CHICO', 'LLOVIZNA EN LA COSTA NORTE/CENTRO', 'LLOVIZNA EN LA COSTA SUR, LIMA E ICA']) {
+    assert.equal(avisoToca(t, LIMA), true, t);
+  }
+  for (const t of ['LLOVIZNA EN LA COSTA CENTRO-SUR', 'LLOVIZNA EN LA COSTA CENTRO - SUR']) assert.equal(avisoToca(t, ['Tacna']), true, t);
+  for (const t of ['LLOVIZNA EN LA COSTA SUR.', 'LLUVIA EN LA COSTA NORTE, SIERRA Y SELVA', 'PRECIPITACIONES EN LA COSTA NORTE Y LA SIERRA']) assert.equal(avisoToca(t, LIMA), false, t);
+});
+
+test('un descenso de temperatura no se rotula como calor', () => {
+  assert.equal(nombreCorto('DESCENSO DE LA TEMPERATURA DIURNA EN LA COSTA'), 'descenso de temperatura de día');
+  assert.equal(nombreCorto('INCREMENTO DE LA TEMPERATURA DIURNA EN LA COSTA'), 'calor de día');
+});
+
+test('el título corto no junta zonas de la sierra con las de la costa', () => {
+  assert.equal(tituloCorto('LLUVIAS EN LA COSTA NORTE Y SIERRA CENTRO Y SUR'), 'Lluvias en la costa norte y sierra centro y sur');
+  assert.equal(tituloCorto('LLUVIA EN LA COSTA, SIERRA Y SELVA'), 'Lluvia en la costa, sierra y selva');
+  assert.equal(tituloCorto('PRECIPITACIONES EN LA COSTA NORTE Y SIERRA (EXTENSIÓN DEL AVISO 490)'), 'Precipitaciones en la costa norte');
+});
+
+test('publicación: regenerar las copias del mar no puede dejar la VPS sin ellas', () => {
+  const doc = leer('../deploy/vps/README.md');
+  assert.match(doc, /rm -rf \/home\/PayHub\/mar\.bak && cp -a data\/mar \/home\/PayHub\/mar\.bak &&/);
+  assert.match(doc, /actualizar-mar\.sh && test -f data\/mar\/yuyos\.json/);
 });

@@ -287,7 +287,7 @@ test('sin conexión: versión nueva con el módulo del clima', () => {
 
 1. Integrar la rama en `main` y hacer `push`.
 2. En la VPS, `deploy/vps/actualizar-codigo.sh`.
-3. Regenerar las copias del mar sin perder las actuales si falla: `cp -a data/mar /home/PayHub/mar.bak`, apartar `data/mar` y ejecutar `deploy/vps/actualizar-mar.sh`; si falla, restaurar la copia. (La tarea solo vuelve a consultar copias de casi 3 h.)
+3. Regenerar las copias del mar con los comandos de `deploy/vps/README.md`, que conservan las actuales si algo falla. (La tarea solo vuelve a consultar copias de casi 3 h.)
 4. Verificar que `https://olaspaddle.duckdns.org/data/mar/yuyos.json` trae `uv` y `visibilidad`, y probar en un celular. La versión nueva se ve en la segunda apertura.
 
 La CSP no cambia.

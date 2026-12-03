@@ -362,10 +362,17 @@ const fechaDeAviso = (iso) => fechaCorta(Date.parse(`${iso}T12:00:00-05:00`));
 // abiertos, buscador, posición) no se toca.
 const hueco = (id, ...contenido) => el('div', { 'data-senamhi': id }, ...contenido);
 
+// El nombre de cada hueco dice qué lleva: 'dia:<parte>' del clima del día, o '<tipo>:<playa>' de una tarjeta.
+const HUECOS_PLAYA = {
+  prono: (playa) => lineaPronostico(playa),
+  avisos: (playa) => lineaAvisosPlaya(playa),
+  detalle: (playa) => detalleAvisosPlaya(playa),
+};
+
 function repintarSenamhi() {
   for (const nodo of document.querySelectorAll('[data-senamhi]')) {
-    const id = nodo.getAttribute('data-senamhi');
-    const nuevo = id.startsWith('dia:') ? contenidoDia(id.slice(4)) : lineaPronostico(estado.catalogo.playas.find((p) => p.id === id));
+    const [tipo, id] = nodo.getAttribute('data-senamhi').split(':');
+    const nuevo = tipo === 'dia' ? contenidoDia(id) : HUECOS_PLAYA[tipo](estado.catalogo.playas.find((p) => p.id === id));
     if (nuevo.textContent !== nodo.textContent) nodo.replaceChildren(...nuevo.childNodes);
   }
 }
@@ -385,11 +392,50 @@ const parrafoPronostico = (p) => (p
 // Línea de SENAMHI dentro de la tarjeta de una playa.
 function lineaPronostico(playa) {
   try {
-    return hueco(playa.id, parrafoPronostico(pronosticoDe(playa)));
+    return hueco(`prono:${playa.id}`, parrafoPronostico(pronosticoDe(playa)));
   } catch (e) {
     console.warn(`Pronóstico de SENAMHI: ${e.message}`);
-    return hueco(playa.id);
+    return hueco(`prono:${playa.id}`);
   }
+}
+
+// Avisos del día que pueden tocar a una playa, por la zona que nombra su título (no se sabe lo que cubre su mapa).
+function avisosDe(playa) {
+  const vista = vistaDeAvisos();
+  return { vista, avisos: vista.tipo === 'lista' ? avisosParaPlayas(vista.avisos, [playa]) : [] };
+}
+
+const listaAvisos = (avisos, leidoEn) => [
+  el('ul', { class: 'avisos-lista' }, avisos.map((a) => el('li', {},
+    el('strong', { text: tituloCorto(a.titulo) }),
+    el('span', { class: 'gris', text: `Hasta el ${fechaDeAviso(a.fin)}${a.nivel ? ` · nivel máx. ${a.nivel}` : ''}` })))),
+  el('p', { class: 'gris pequeno', text: `Avisos generales: en tu playa pueden no aplicar. Leídos ${momento(leidoEn)}.` }),
+];
+
+// Un dato inesperado de SENAMHI deja el hueco vacío (o el mensaje de reserva), nunca la pantalla sin semáforo.
+function huecoSeguro(id, contenido, reserva = null) {
+  try {
+    return hueco(id, contenido());
+  } catch (e) {
+    console.warn(`SENAMHI (${id}): ${e.message}`);
+    return hueco(id, reserva);
+  }
+}
+
+// A la vista en la tarjeta. Si no se pudieron leer los avisos, lo dice el bloque del clima, una sola vez.
+function lineaAvisosPlaya(playa) {
+  return huecoSeguro(`avisos:${playa.id}`, () => {
+    const { avisos } = avisosDe(playa);
+    return avisos.length ? el('p', { class: 'aviso-playa', text: lineaAvisos(avisos) }) : null;
+  });
+}
+
+// Dentro del detalle de la tarjeta.
+function detalleAvisosPlaya(playa) {
+  return huecoSeguro(`detalle:${playa.id}`, () => {
+    const { vista, avisos } = avisosDe(playa);
+    return avisos.length ? [...listaAvisos(avisos, vista.leidoEn), enlaceAvisos()] : null;
+  });
 }
 
 // ---------- Clima del día ----------
@@ -406,8 +452,7 @@ function contenidoDia(parte) {
       const texto = pronosticoDe(playa)?.texto ?? (etiquetaCielo ? mayuscula(etiquetaCielo) : null);
       return hueco('dia:texto', texto ? el('p', { class: 'clima-texto', text: texto }) : null);
     }
-    const vista = vistaDeAvisos();
-    const avisos = vista.tipo === 'lista' ? avisosParaPlayas(vista.avisos, estado.config.playas) : [];
+    const { vista, avisos } = avisosDe(playa);
     if (parte === 'avisos-linea') {
       const linea = vista.tipo === 'sin-comprobar' ? `⚠ ${SIN_AVISOS}` : avisos.length ? lineaAvisos(avisos) : null;
       return hueco('dia:avisos-linea', linea ? el('p', { class: 'clima-avisos', text: linea }) : null);
@@ -415,12 +460,7 @@ function contenidoDia(parte) {
     return hueco('dia:detalle',
       parrafoPronostico(pronosticoDe(playa)),
       vista.tipo === 'sin-comprobar' ? el('p', { text: SIN_AVISOS }) : null,
-      avisos.length ? [
-        el('ul', {}, avisos.map((a) => el('li', {},
-          el('strong', { text: tituloCorto(a.titulo) }),
-          el('span', { class: 'gris', text: `Hasta el ${fechaDeAviso(a.fin)}${a.nivel ? ` · nivel máx. ${a.nivel}` : ''}` })))),
-        el('p', { class: 'gris pequeno', text: `Avisos generales: en tu playa pueden no aplicar. Leídos ${momento(vista.leidoEn)}.` }),
-      ] : null,
+      avisos.length ? listaAvisos(avisos, vista.leidoEn) : null,
       enlaceAvisos());
   } catch (e) {
     console.warn(`SENAMHI en el clima del día: ${e.message}`);
@@ -1130,7 +1170,7 @@ const periodoDe = (h) => (perfil().reglas.ola === 'rango' ? h.dato.tpPico ?? h.d
 
 function tarjeta(r, oleaje) {
   if (r.estado === 'sin-mar') {
-    return el('article', { class: 'playa sin-datos' }, el('h3', { text: r.playa.nombre }), lineaPronostico(r.playa),
+    return el('article', { class: 'playa sin-datos' }, el('h3', { text: r.playa.nombre }), lineaAvisosPlaya(r.playa), lineaPronostico(r.playa), detalleAvisosPlaya(r.playa),
       el('p', { text: 'No pude obtener el mar ahora. Reintenta más tarde.' }));
   }
   const cabecera = el('div', { class: 'cabecera' },
@@ -1152,6 +1192,7 @@ function tarjeta(r, oleaje) {
   const detalles = el('details', estado.abiertas.has(r.playa.id) ? { open: '' } : {}, resumen,
     el('p', { class: 'motivo', text: r.motivo }),
     lineaPronostico(r.playa),
+    detalleAvisosPlaya(r.playa),
     perfil().factoresZona ? el('p', { class: 'nota gris', text: `${notaFactor(r)}${dondeRegistrar()}` }) : null,
     perfil().factoresZona ? el('p', { class: 'nota gris', text: `${notaViento(r)}${dondeRegistrar()}` }) : null,
     notaPeriodo(r),
@@ -1164,7 +1205,7 @@ function tarjeta(r, oleaje) {
     if (detalles.open) estado.abiertas.add(r.playa.id);
     else estado.abiertas.delete(r.playa.id);
   });
-  return el('article', { class: 'playa' }, cabecera, avisosFicha(r), panelGrafico(r), detalles);
+  return el('article', { class: 'playa' }, cabecera, lineaAvisosPlaya(r.playa), avisosFicha(r), panelGrafico(r), detalles);
 }
 
 const pct = (v, max) => `${Math.max(6, Math.min(100, Math.round((v / max) * 100)))}%`;

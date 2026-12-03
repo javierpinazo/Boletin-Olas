@@ -153,8 +153,12 @@ Para publicar:
 1. `/opt/boletin-olas/deploy/vps/actualizar-codigo.sh`.
 2. Regenerar las copias del mar sin perder las actuales si falla (la tarea solo vuelve a consultar copias de casi 3 h):
    ```bash
-   cd /opt/boletin-olas && cp -a data/mar /home/PayHub/mar.bak && rm -rf data/mar \
-     && ./deploy/vps/actualizar-mar.sh || { rm -rf data/mar; cp -a /home/PayHub/mar.bak data/mar; }
+   cd /opt/boletin-olas && rm -rf /home/PayHub/mar.bak && cp -a data/mar /home/PayHub/mar.bak && {
+     rm -rf data/mar && ./deploy/vps/actualizar-mar.sh && test -f data/mar/yuyos.json \
+       || { rm -rf data/mar; cp -a /home/PayHub/mar.bak data/mar; echo "RESTAURADAS las copias anteriores"; }
+   }
    ```
+   Si dice que restauró, espera unos minutos y repite: `actualizar-mar.sh` no hace nada si el cron tiene el candado.
+   Este paso es opcional: sin él, las copias se renuevan solas en menos de 3 h y la app omite lo que falte.
 3. Verificar que `https://olaspaddle.duckdns.org/data/mar/yuyos.json` trae `uv` y `visibilidad`, y probar en un
    celular. La versión nueva se ve en la segunda apertura.
