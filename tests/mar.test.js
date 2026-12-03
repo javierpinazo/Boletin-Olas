@@ -11,9 +11,33 @@ test('combinarHoras une por hora y conserva los nulos', () => {
   assert.deepEqual(h[0], {
     hora: '2026-10-09T06:00', hs: 0.7, tp: 9.1, vientoKmh: 5, dirViento: 200,
     dirOla: null, nivelMar: null, rafagaKmh: null, tempAire: null, nubes: null, solSeg: null,
+    uv: null, sensacion: null, humedad: null, lluvia: null, probLluvia: null, visibilidad: null, sale: null, pone: null,
   });
   assert.equal(h[1].hs, null);
   assert.throws(() => combinarHoras({}, vientoJson), /sin datos horarios/);
+});
+
+test('urls: el viento pide además UV, sensación, humedad, lluvia, visibilidad y sol', async () => {
+  const u = urlViento({ lat: 1, lon: 2 });
+  for (const campo of ['uv_index', 'apparent_temperature', 'relative_humidity_2m', 'precipitation', 'precipitation_probability', 'visibility']) {
+    assert.ok(u.split(/[=,&]/).includes(campo), campo);
+  }
+  assert.match(u, /&daily=sunrise,sunset/);
+  assert.doesNotMatch(urlMar({ lat: 1, lon: 2 }), /daily=/);
+  const urls = [];
+  const falso = async (url) => { urls.push(url); return { ok: true, json: async () => (url.includes('marine') ? marJson : vientoJson) }; };
+  await cargarMarVarias([{ lat: 1, lon: 2 }], falso);
+  assert.equal(urls.filter((x) => /&daily=sunrise,sunset/.test(x)).length, 1);
+});
+
+test('combinarHoras: clima y salida y puesta del sol de cada fecha', () => {
+  const viento = {
+    hourly: { ...vientoJson.hourly, uv_index: [0.05, null], visibility: [1140, 800], apparent_temperature: [28.2, 28.8], relative_humidity_2m: [94, 88], precipitation: [0, 0.1], precipitation_probability: [0, 3] },
+    daily: { time: ['2026-10-09'], sunrise: ['2026-10-09T05:33'], sunset: ['2026-10-09T18:21'] },
+  };
+  const [a, b] = combinarHoras(marJson, viento);
+  assert.deepEqual([a.uv, a.visibilidad, a.sensacion, a.humedad, a.lluvia, a.probLluvia, a.sale, a.pone], [0.05, 1140, 28.2, 94, 0, 0, '05:33', '18:21']);
+  assert.equal(b.uv, null);
 });
 
 test('horasDelDia: ventana [6,17) y descarta horas pasadas de hoy', () => {
