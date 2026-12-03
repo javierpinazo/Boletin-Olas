@@ -117,3 +117,12 @@ lugar de la línea de avisos. Cada tarjeta tiene su propio clima, cerrado por de
 sol, pronóstico y avisos de su zona). Ya no hay "mejor opción" en esto. Reemplaza al enfoque A y a la línea de avisos
 suelta. Si no se pueden leer los avisos, lo dice cada tarjeta.
 
+## Ajustes posteriores aprobados (2026-12-03)
+
+- Con el clima cerrado, las cifras se rotulan "Modelo:".
+- Con el DHN al día y sin aviso para la fecha, el oleaje se marca "normal" (recordando que puede emitir uno nuevo). No
+  aplica con datos viejos o ausentes, aviso ilegible o playa fuera de los tramos. El semáforo no cambia.
+- Cada tarjeta permite compartir su playa: imagen vertical 1080×1920 y mensaje de WhatsApp con el veredicto, el
+  semáforo hora a hora, ola, viento y ráfaga, oleaje del DHN, clima, avisos (o que no se comprobaron) y, si la hay, la
+  alerta de tsunami. "Comparte el día" no cambia.
+

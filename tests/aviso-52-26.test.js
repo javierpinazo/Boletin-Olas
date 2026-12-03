@@ -105,9 +105,19 @@ test('construirDhn: un aviso antiguo sin número no estorba', () => {
 
 const resumen = (aviso, fecha) => resumenOleajeDia({ aviso, playas: [playa('yuyos')], fecha, ventana: config.ventana });
 
-test('diaDeOleaje: aviso vencido o ilegible no es "día normal"', () => {
+test('diaDeOleaje: con el DHN al día y sin aviso para esa fecha, es día normal', () => {
   const viejo = previo.aviso;
-  assert.deepEqual(diaDeOleaje(resumen(viejo, '2026-12-01'), 'ok'), { sinDatos: true, motivo: 'sin-vigente', nivelDia: 'normal' });
+  const normal = { sinDatos: false, motivo: 'sin-aviso', nivelDia: 'normal' };
+  assert.deepEqual(diaDeOleaje(resumen(viejo, '2026-12-01'), 'ok'), normal);
+  assert.deepEqual(diaDeOleaje(null, 'ok'), normal); // el DHN no tiene ningún aviso
+});
+
+test('diaDeOleaje: sin poder leer el DHN, o con un aviso ilegible, no es "día normal"', () => {
+  const viejo = previo.aviso;
+  assert.equal(diaDeOleaje(resumen(viejo, '2026-12-01'), 'obsoleto').sinDatos, true);
+  assert.equal(diaDeOleaje(null, 'obsoleto').sinDatos, true);
+  // Una playa que no figura en los tramos del aviso: no se sabe, no es "normal".
+  assert.equal(diaDeOleaje({ grupos: [{ tramo: null, nivelMax: null }] }, 'ok').sinDatos, true);
   assert.equal(diaDeOleaje(resumen(viejo, '2026-11-28'), 'errorParseo').motivo, 'ilegible');
   assert.equal(diaDeOleaje(null, 'ausente').motivo, 'sin-datos');
   assert.deepEqual(diaDeOleaje(resumen(parseAviso(items[0]), '2026-12-01'), 'ok'), { sinDatos: false, motivo: null, nivelDia: 'fuerte' });
@@ -116,7 +126,7 @@ test('diaDeOleaje: aviso vencido o ilegible no es "día normal"', () => {
 test('app.js usa esa regla y avisa que el riesgo podría ser rojo', () => {
   const app = leer('../site/js/app.js');
   assert.match(app, /diaDeOleaje\(oleaje, estadoDhn\(dhn, ahoraMs, config\.umbrales\)\)/);
-  assert.match(app, /Sin aviso vigente del DHN para este día/);
+  assert.match(app, /Puede emitir uno nuevo: revisa dhn\.mil\.pe antes de salir/);
   assert.match(app, /el riesgo real podría ser rojo/);
   assert.match(leer('../site/sw.js'), /const VERSION = 'olas-v\d+';/);
   assert.match(leer('../site/sw.js'), /'\.\/js\/oleaje-dia\.js'/);

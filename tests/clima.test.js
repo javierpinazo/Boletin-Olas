@@ -117,7 +117,7 @@ test('en el celular la tabla se desplaza dentro de su recuadro sin ensanchar la 
 
 test('sin conexión: versión nueva con el módulo del clima', () => {
   const sw = leer('../site/sw.js');
-  assert.match(sw, /const VERSION = 'olas-v19';/);
+  assert.match(sw, /const VERSION = 'olas-v20';/);
   assert.match(sw, /'\.\/js\/clima\.js'/);
 });
 
@@ -158,3 +158,15 @@ test('publicación: regenerar las copias del mar no puede dejar la VPS sin ellas
   assert.match(doc, /rm -rf \/home\/PayHub\/mar\.bak && cp -a data\/mar \/home\/PayHub\/mar\.bak &&/);
   assert.match(doc, /actualizar-mar\.sh && test -f data\/mar\/yuyos\.json/);
 });
+
+test('con el clima cerrado se dice que las cifras son de modelo', () => {
+  const clima = app.slice(app.indexOf('function climaPlaya(')).split(['', '}', ''].join(String.fromCharCode(10)))[0];
+  assert.ok(clima.includes('text: `Modelo: ${linea}`'), 'cifras');
+  assert.ok(app.includes("`${mayuscula(cielo)} (modelo)`"), 'cielo sin SENAMHI');
+});
+
+test('sin aviso del DHN la tarjeta también marca el oleaje como normal', () => {
+  const nivel = app.slice(app.indexOf('function nivelDePlaya(')).split(['', '}', ''].join(String.fromCharCode(10)))[0];
+  assert.ok(nivel.includes("motivo === 'sin-aviso'"));
+});
+

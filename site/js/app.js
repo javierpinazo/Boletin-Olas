@@ -12,7 +12,7 @@ import {
   hsBaseDelDia, vientoBaseDelDia, leerSalidas, guardarSalidas,
 } from './salidas.js';
 import { NOMBRES as FASES, posicionCiclo, indiceFase, iluminacion, tipoMarea, proximas, trazoLuz } from './luna.js';
-import { textoResumen, enlaceWhatsapp, dibujarTarjeta } from './compartir.js';
+import { textoResumen, dibujarTarjeta } from './compartir.js';
 import { conCache, leerCache, guardarCache, podarCache } from './cache.js';
 import { cercanas, zonasDe, conGrifos } from './catalogo.js';
 import { leerMisPlayas, playasAVer, playasACargar, guardarMisPlayas } from './mis-playas.js';
@@ -21,6 +21,7 @@ import { barraVisible } from './barra-marca.js';
 import { URL_AVISOS, vistaAvisos, pronosticoDelDia, localidadesDe, tocaReleer } from './senamhi.js';
 import { cargarAvisos, cargarPronosticos } from './senamhi-cargar.js';
 import { resumenClima, lineaResumen, avisosParaPlayas, tituloCorto, lineaAvisos } from './clima.js';
+import { textoPlaya, dibujarPlaya } from './compartir-playa.js';
 
 const SIMBOLO = { verde: '✔', amarillo: '⚠', naranja: '▲', rojo: '✖' };
 const ETIQUETA = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
@@ -76,7 +77,7 @@ const estado = {
   // SENAMHI se consulta aparte del resto. avisos: undefined consultando, null sin lectura; pronósticos por localidad.
   senamhi: { avisos: undefined, pronosticos: new Map(), intento: 0, turno: 0 },
   // Clima del día de cada playa: cerrado salvo las que se abrieron; la etiqueta del cielo sirve si no hay SENAMHI.
-  climaAbiertos: new Set(), etiquetaCielo: new Map(),
+  climaAbiertos: new Set(), etiquetaCielo: new Map(), compartirAbiertas: new Set(),
 };
 if (deporteDeHash(location.hash)) guardarDeporte(almacen(), estado.deporte);
 
@@ -273,7 +274,7 @@ function infoOleaje(oleaje) {
 // Qué decir cuando no se sabe cómo estará el oleaje.
 const SIN_OLEAJE = {
   ilegible: ['Hay un aviso nuevo del DHN que no pude leer', 'El riesgo real podría ser rojo. Lee el aviso antes de salir.'],
-  'sin-vigente': ['Sin aviso vigente del DHN para este día', 'Revisa dhn.mil.pe antes de salir.'],
+  'sin-vigente': ['El aviso del DHN no incluye estas playas', 'Revisa dhn.mil.pe antes de salir.'],
   'sin-datos': ['Sin datos del aviso del DHN', 'Revisa dhn.mil.pe antes de salir.'],
 };
 
@@ -287,7 +288,7 @@ function bloqueOleaje(oleaje) {
   const subtitulo = sinDatos
     ? SIN_OLEAJE[motivo][1]
     : normal
-      ? 'El DHN no tiene avisos de oleaje anómalo para este día.'
+      ? `El DHN no tiene avisos de oleaje anómalo para este día.${motivo === 'sin-aviso' ? ' Puede emitir uno nuevo: revisa dhn.mil.pe antes de salir.' : ''}`
       : null;
   const medidor = el('div', { class: 'medidor', role: 'img', 'aria-label': `Oleaje anómalo: ${titular}` },
     PASOS_OLEAJE.map(([clave, texto, c]) => el('span', { class: `paso ${c}${!sinDatos && clave === actual ? ' activo' : ''}`, text: texto })));
@@ -369,6 +370,8 @@ function repintarSenamhi() {
     const nuevo = contenidoClima(parte, estado.catalogo.playas.find((p) => p.id === id));
     if (nuevo.textContent !== nodo.textContent) nodo.replaceChildren(...nuevo.childNodes);
   }
+  // Las imágenes abiertas para compartir se rehacen si lo de SENAMHI cambió lo que dicen.
+  for (const nodo of document.querySelectorAll('[data-compartir]')) nodo.actualizar?.();
 }
 
 // Pronóstico de SENAMHI del día para la localidad de la playa, o null.
@@ -408,7 +411,7 @@ function contenidoClima(parte, playa) {
   try {
     if (parte === 'texto') {
       const cielo = estado.etiquetaCielo.get(playa.id);
-      const texto = pronosticoDe(playa)?.texto ?? (cielo ? mayuscula(cielo) : null);
+      const texto = pronosticoDe(playa)?.texto ?? (cielo ? `${mayuscula(cielo)} (modelo)` : null);
       return hueco(id, texto ? el('p', { class: 'clima-texto', text: texto }) : null);
     }
     const { vista, avisos } = avisosDe(playa);
@@ -457,7 +460,7 @@ function climaPlaya(r) {
       el('span', { class: 'clima-cabecera' },
         el('h4', { text: `Clima de ${NOMBRE_DIA[estado.dia].toLowerCase()}` }),
         contenidoClima('texto', r.playa),
-        linea ? el('p', { class: 'clima-linea', text: linea }) : null,
+        linea ? el('p', { class: 'clima-linea', text: `Modelo: ${linea}` }) : null,
         antiguo ? el('p', { class: 'clima-linea', text: 'Datos del modelo de hace más de 4 horas' }) : null,
         contenidoClima('avisos', r.playa))),
     tablaClima(r.horasDia),
@@ -469,6 +472,77 @@ function climaPlaya(r) {
     else estado.climaAbiertos.delete(r.playa.id);
   });
   return el('section', { class: 'clima-dia' }, plegable);
+}
+
+// ---------- Compartir una playa ----------
+// Lo que dicen la imagen y el mensaje de una playa: lo mismo que su tarjeta para el día elegido.
+function resumenPlaya(r, oleaje) {
+  const ms = Date.parse(`${fechaDelDia(estado.dia)}T12:00:00-05:00`);
+  const { id, etiqueta } = perfil();
+  let veredicto;
+  let color = r.color;
+  if (r.bloque) veredicto = `${ETIQUETA_OCEANO[r.color]}, de ${r.bloque.desde} a ${r.bloque.hasta} h`;
+  else if (r.estado !== 'ok') { veredicto = ETIQUETA_ESTADO[r.estado]; color = 'gris'; } else {
+    const d = r.grado || !perfil().escalaMar ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
+    veredicto = `${ETIQUETA_OCEANO[d.color] ?? 'No apto'}: ${d.chip.toLowerCase()}`;
+    color = d.color;
+  }
+
+  const dhn = infoOleaje(oleaje);
+  const grupo = oleaje?.grupos.find((g) => g.playas.includes(r.playa.nombre));
+  let nivel = { texto: 'Sin datos: revisa dhn.mil.pe', color: 'gris' };
+  if (dhn.motivo === 'ilegible') nivel = { texto: 'Hay un aviso sin leer: revisa dhn.mil.pe', color: 'amarillo' };
+  else if (grupo?.nivelMax) nivel = { texto: ETIQUETA_NIVEL[grupo.nivelMax], color: colorNivel(grupo.nivelMax) };
+  else if (dhn.motivo === 'sin-aviso' && grupo?.tramo !== null) nivel = { texto: 'Normal', color: 'verde' };
+
+  const pronostico = pronosticoDe(r.playa);
+  const cielo = estado.etiquetaCielo.get(r.playa.id);
+  const linea = lineaResumen(resumenClima(r.horasDia));
+  const { vista, avisos } = avisosDe(r.playa);
+  // Lo que se comparte sale de la pantalla: unos avisos sin comprobar se dicen, no se callan.
+  const sinComprobar = estado.senamhi.avisos === undefined || vista.tipo === 'sin-comprobar';
+  const alerta = evaluarTsunami(estado.dhn?.tsunami, estado.ahoraMs).estado === 'alerta';
+  return {
+    fecha: fmt(ms, { weekday: 'long', day: 'numeric', month: 'short' }),
+    ...(id === 'sup' ? {} : { deporte: etiqueta }),
+    playa: r.playa.nombre,
+    veredicto,
+    color,
+    alerta: alerta ? 'ALERTA del DHN por sismo/tsunami: no salgas al mar' : null,
+    horas: r.horasDia.map((h) => ({ h: Number(h.hora.slice(11, 13)), color: h.color, pasada: !r.horas.some((x) => x.hora === h.hora) })),
+    cifras: detallePlaya(r).ola ? detallePlaya(r) : null,
+    oleaje: nivel,
+    clima: pronostico ? `SENAMHI · ${pronostico.localidad.nombre}: ${pronostico.texto}` : cielo ? `${mayuscula(cielo)} (modelo)` : null,
+    modelo: linea ? `Modelo: ${linea}` : null,
+    avisos: sinComprobar ? '⚠ Avisos de SENAMHI sin comprobar' : avisos.length ? lineaAvisos(avisos) : null,
+    mar: estado.marMs === null ? null : `Mar consultado ${momento(estado.marMs)}`,
+    url: `${location.origin}/#${id}`,
+    firma: { texto: estado.config.firma?.texto ?? 'Soluciones: Automatizate 360', url: estado.config.firma?.url || null },
+  };
+}
+
+// Plegado en cada tarjeta: la imagen se dibuja solo al abrirlo y se rehace si cambia lo que dice.
+function compartirPlaya(r, oleaje) {
+  const cuerpo = el('div', { 'data-compartir': r.playa.id });
+  const plegable = el('details', estado.compartirAbiertas.has(r.playa.id) ? { open: '' } : {},
+    el('summary', { text: 'Compartir esta playa' }), cuerpo);
+  let dicho = null;
+  cuerpo.actualizar = () => {
+    if (!plegable.open) return;
+    const datos = resumenPlaya(r, oleaje);
+    if (JSON.stringify(datos) === dicho) return;
+    dicho = JSON.stringify(datos);
+    cuerpo.replaceChildren(...imagenParaCompartir(datos, {
+      dibujar: dibujarPlaya, mensaje: textoPlaya(datos), archivo: `boletin-olas-${r.playa.id}-${fechaDelDia(estado.dia)}.png`,
+    }));
+  };
+  plegable.addEventListener('toggle', () => {
+    if (plegable.open) estado.compartirAbiertas.add(r.playa.id);
+    else estado.compartirAbiertas.delete(r.playa.id);
+    cuerpo.actualizar();
+  });
+  cuerpo.actualizar();
+  return el('section', { class: 'compartir-playa' }, plegable);
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -777,19 +851,19 @@ function resumenParaCompartir(resultados, oleaje) {
   };
 }
 
-function compartirDia(resultados, oleaje) {
-  const datos = resumenParaCompartir(resultados, oleaje);
-  const lienzo = el('canvas', { class: 'tarjeta-compartir', role: 'img', 'aria-label': textoResumen(datos) });
-  dibujarTarjeta(lienzo, datos);
+// La imagen y sus dos botones (WhatsApp y guardar), para el resumen del día y para una playa.
+function imagenParaCompartir(datos, { dibujar, mensaje, archivo: nombreArchivo }) {
+  const lienzo = el('canvas', { class: 'tarjeta-compartir', role: 'img', 'aria-label': mensaje });
+  dibujar(lienzo, datos);
   // Si la fuente de títulos aún no llegó, se redibuja cuando esté lista.
   // (el canvas no espera a las fuentes como el CSS: se cargan explícitamente)
   if (document.fonts?.load) {
     Promise.all(['700 100px "Space Grotesk"', '400 40px Inter', '700 40px Inter'].map((f) => document.fonts.load(f)))
-      .then(() => dibujarTarjeta(lienzo, datos)).catch(() => {});
+      .then(() => dibujar(lienzo, datos)).catch(() => {});
   }
-  const nombreArchivo = `boletin-olas-${estado.deporte}-${fechaDelDia(estado.dia)}.png`;
   const conImagen = (fn) => lienzo.toBlob((blob) => blob && fn(blob), 'image/png');
-  const whatsapp = el('a', { class: 'boton-oceano verde', href: enlaceWhatsapp(datos), target: '_blank', rel: 'noopener noreferrer', text: 'WhatsApp' });
+  const enlace = `https://wa.me/?text=${encodeURIComponent(mensaje)}`;
+  const whatsapp = el('a', { class: 'boton-oceano verde', href: enlace, target: '_blank', rel: 'noopener noreferrer', text: 'WhatsApp' });
   whatsapp.addEventListener('click', (e) => {
     // En el celular se comparte la imagen; si el navegador no puede, se abre WhatsApp con el texto.
     if (!navigator.canShare) return;
@@ -797,8 +871,8 @@ function compartirDia(resultados, oleaje) {
     conImagen(async (blob) => {
       const archivo = new File([blob], nombreArchivo, { type: 'image/png' });
       try {
-        if (navigator.canShare({ files: [archivo] })) await navigator.share({ files: [archivo], text: textoResumen(datos) });
-        else window.open(enlaceWhatsapp(datos), '_blank', 'noopener');
+        if (navigator.canShare({ files: [archivo] })) await navigator.share({ files: [archivo], text: mensaje });
+        else window.open(enlace, '_blank', 'noopener');
       } catch { /* el usuario canceló */ }
     });
   });
@@ -811,11 +885,15 @@ function compartirDia(resultados, oleaje) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }));
+  return [lienzo, el('div', { class: 'compartir-botones' }, whatsapp, guardar)];
+}
+
+function compartirDia(resultados, oleaje) {
+  const datos = resumenParaCompartir(resultados, oleaje);
   return el('section', { class: 'compartir' },
     el('h2', { text: 'Comparte el día' }),
     el('p', { class: 'compartir-sub', text: `Imagen en formato historia, lista para tu ${perfil().textos.grupo}` }),
-    lienzo,
-    el('div', { class: 'compartir-botones' }, whatsapp, guardar));
+    imagenParaCompartir(datos, { dibujar: dibujarTarjeta, mensaje: textoResumen(datos), archivo: `boletin-olas-${estado.deporte}-${fechaDelDia(estado.dia)}.png` }));
 }
 
 let eventoInstalar = null;
@@ -1026,7 +1104,11 @@ function chipDePlaya(r) {
 
 function nivelDePlaya(playa, oleaje) {
   const grupo = oleaje?.grupos.find((g) => g.playas.includes(playa.nombre));
-  if (!grupo?.nivelMax) return null;
+  if (!grupo?.nivelMax) {
+    // Sin aviso para el día (con el DHN al día) la tarjeta también lo dice.
+    const sinAviso = grupo?.tramo !== null && infoOleaje(oleaje).motivo === 'sin-aviso';
+    return sinAviso ? el('small', { class: `nivel ${colorNivel('normal')}`, text: 'Oleaje normal' }) : null;
+  }
   const etiqueta = ETIQUETA_NIVEL[grupo.nivelMax];
   return el('small', { class: `nivel ${colorNivel(grupo.nivelMax)}`, text: `Oleaje ${etiqueta.toLowerCase()}` });
 }
@@ -1162,7 +1244,7 @@ function tarjeta(r, oleaje) {
     if (detalles.open) estado.abiertas.add(r.playa.id);
     else estado.abiertas.delete(r.playa.id);
   });
-  return el('article', { class: 'playa' }, cabecera, climaPlaya(r), avisosFicha(r), panelGrafico(r), detalles);
+  return el('article', { class: 'playa' }, cabecera, climaPlaya(r), avisosFicha(r), panelGrafico(r), detalles, compartirPlaya(r, oleaje));
 }
 
 const pct = (v, max) => `${Math.max(6, Math.min(100, Math.round((v / max) * 100)))}%`;

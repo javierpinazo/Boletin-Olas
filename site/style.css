@@ -559,3 +559,11 @@ html { scroll-padding-top: 64px; }
 .playa details a { display: inline-flex; align-items: center; min-height: 44px; color: var(--acento); }
 .pronostico-senamhi { margin: 0 0 10px; font-size: .85rem; color: var(--suave); }
 [data-senamhi]:empty { display: none; }
+
+/* ---------- Compartir una playa ---------- */
+.compartir-playa { min-width: 0; padding-bottom: 4px; }
+.compartir-playa > details > summary { display: flex; align-items: center; min-height: 44px; padding: 0; color: var(--acento); font-size: .9rem; cursor: pointer; }
+.compartir-playa [data-compartir] { background: #0e4f7a; border-radius: 14px; padding: 12px; margin-bottom: 8px; }
+.compartir-playa [data-compartir]:empty { display: none; }
+.compartir-playa a.boton-oceano { color: #ffffff; }
+
