@@ -107,3 +107,9 @@ test('en el celular la tabla se desplaza dentro de su recuadro sin ensanchar la 
   assert.match(css, /\.clima-dia \{[^}]*min-width: 0;/);
   assert.match(css, /\.clima-tabla \{[^}]*overflow-x: auto;/);
 });
+
+test('sin conexión: versión nueva con el módulo del clima', () => {
+  const sw = leer('../site/sw.js');
+  assert.match(sw, /const VERSION = 'olas-v18';/);
+  assert.match(sw, /'\.\/js\/clima\.js'/);
+});

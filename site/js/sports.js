@@ -101,7 +101,7 @@ const BUCEO = {
     viento: { verde: 22.23, amarillo: 33.34 }, // km/h (12 y 18 nudos); propuesto: calibrar
     terral: { ...RUMBO_TIERRA, verde: 14.82, amarillo: 22.23 }, // km/h (8 y 12 nudos); propuesto: calibrar
   },
-  avisos: ['No hay datos de visibilidad ni de corrientes.', 'La marea es de modelo: aproximada.'],
+  avisos: ['No hay datos de visibilidad en el agua ni de corrientes.', 'La marea es de modelo: aproximada.'],
   textos: {
     si: 'buen día\nbajo el agua', conCuidado: 'bajo el agua,\ncon cuidado', no: 'no conviene\nentrar',
     puede: 'se puede bucear o pescar', ventana: 'de buceo y pesca', grupo: 'grupo de buceo o pesca', bloque: 'para bucear o pescar',

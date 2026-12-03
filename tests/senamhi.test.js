@@ -166,7 +166,7 @@ test('bloque del clima: textos, lugar y estilo neutro', () => {
 // ---------- Publicación ----------
 test('sin conexión: la caché de la app incluye los módulos de SENAMHI', () => {
   const sw = leer('../site/sw.js');
-  assert.match(sw, /const VERSION = 'olas-v17';/);
+  assert.match(sw, /const VERSION = 'olas-v\d+';/);
   assert.match(sw, /'\.\/js\/senamhi\.js'/);
   assert.match(sw, /'\.\/js\/senamhi-cargar\.js'/);
 });

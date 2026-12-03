@@ -144,3 +144,17 @@ Para publicar, en este orden:
    con datos móviles: pronóstico, avisos y semáforo. Cloudflare puede tardar unos minutos.
 
 Si el código se publica antes que la CSP, la app dirá que no pudo comprobar los avisos y no mostrará pronóstico.
+
+## Clima del día (2026-12-03)
+
+La copia del mar suma UV, visibilidad, sensación térmica, humedad, lluvia y salida y puesta del sol. La CSP no cambia.
+Para publicar:
+
+1. `/opt/boletin-olas/deploy/vps/actualizar-codigo.sh`.
+2. Regenerar las copias del mar sin perder las actuales si falla (la tarea solo vuelve a consultar copias de casi 3 h):
+   ```bash
+   cd /opt/boletin-olas && cp -a data/mar /home/PayHub/mar.bak && rm -rf data/mar \
+     && ./deploy/vps/actualizar-mar.sh || { rm -rf data/mar; cp -a /home/PayHub/mar.bak data/mar; }
+   ```
+3. Verificar que `https://olaspaddle.duckdns.org/data/mar/yuyos.json` trae `uv` y `visibilidad`, y probar en un
+   celular. La versión nueva se ve en la segunda apertura.
