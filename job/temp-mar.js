@@ -1,5 +1,5 @@
 // Temperatura reciente del mar por zona de la costa → data/temp-mar.json. Fuente principal: NOAA OISST (comparable
-// con el clima habitual); si falla, respaldo con Open-Meteo Marine. Es un dato accesorio: tiene un plazo total, una
+// con el clima habitual); si falla o lleva más de 3 días sin publicar, respaldo con Open-Meteo Marine. Es un dato accesorio: tiene un plazo total, una
 // zona que falla conserva su dato anterior y, si todo falla, el job principal no se cae.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,13 @@ const FUENTES = { oisst: 'NOAA OISST v2.1 (preliminar)', openmeteo: 'Open-Meteo 
 const redondear = (x) => Math.round(x * 10) / 10;
 const VIGENCIA_MS = 12 * 3600_000; // el dato es diario
 const EN_PARALELO = 4;
+const DIAS_ATRASO_MAX = 3; // NOAA suele ir 1 o 2 días atrás; a veces se detiene sin dar error
+
+// ¿La medida es de hace más de DIAS_ATRASO_MAX días, contados en fecha de Lima?
+const atrasada = (m, ahora) => {
+  const hoy = new Date(ahora.getTime() - 5 * 3600_000).toISOString().slice(0, 10);
+  return (Date.parse(hoy) - Date.parse(m.fecha)) / 864e5 > DIAS_ATRASO_MAX;
+};
 
 // Señal que se aborta a los `ms`; `soltar` libera el temporizador.
 function plazo(ms) {
@@ -36,8 +43,10 @@ export async function construirTempMar(zonas, { fetchFn = fetch, ahora = new Dat
   const nuevas = {};
   const errores = {};
   const vigente = (z) => {
-    const edad = ahora.getTime() - Date.parse(previo?.zonas?.[z.id]?.leidoEn ?? '');
-    return edad >= 0 && edad < VIGENCIA_MS;
+    const anterior = previo?.zonas?.[z.id];
+    const edad = ahora.getTime() - Date.parse(anterior?.leidoEn ?? '');
+    // Un satélite atrasado se vuelve a intentar aunque se haya leído hace poco.
+    return edad >= 0 && edad < VIGENCIA_MS && !(anterior.fuente === 'oisst' && atrasada(anterior, ahora));
   };
   const pendientes = zonas.filter((z) => !vigente(z));
 
@@ -53,14 +62,18 @@ export async function construirTempMar(zonas, { fetchFn = fetch, ahora = new Dat
         errores[z.id] = e.message;
       }
     });
-    await Promise.all(pendientes.filter((z) => !nuevas[z.id]).map(async (z) => {
+    await Promise.all(pendientes.filter((z) => !nuevas[z.id] || atrasada(nuevas[z.id], ahora)).map(async (z) => {
+      const deNoaa = nuevas[z.id];
+      const motivo = deNoaa ? `NOAA atrasado (${deNoaa.fecha})` : `NOAA falló (${errores[z.id]})`;
       try {
         const filas = await pedirOpenMeteo({ lat: z.lat, lon: z.lon, ahora, fetchFn, senal: total.senal });
-        nuevas[z.id] = medida(filas, 'openmeteo', leidoEn);
-        console.warn(`${z.id}: NOAA falló (${errores[z.id]}); uso Open-Meteo.`);
+        const respaldo = medida(filas, 'openmeteo', leidoEn);
+        if (deNoaa && respaldo.fecha <= deNoaa.fecha) return;
+        nuevas[z.id] = respaldo;
+        console.warn(`${z.id}: ${motivo}; uso Open-Meteo.`);
       } catch (e) {
-        errores[z.id] = `${errores[z.id]}; respaldo: ${e.message}`;
-        console.warn(`${z.id}: sin dato nuevo (${errores[z.id]}).`);
+        errores[z.id] = `${errores[z.id] ?? motivo}; respaldo: ${e.message}`;
+        console.warn(`${z.id}: sin respaldo (${errores[z.id]}).`);
       }
     }));
   } finally {
@@ -70,7 +83,10 @@ export async function construirTempMar(zonas, { fetchFn = fetch, ahora = new Dat
 
   const resultado = {};
   for (const z of zonas) {
-    const dato = nuevas[z.id] ?? previo?.zonas?.[z.id];
+    const nueva = nuevas[z.id];
+    const anterior = previo?.zonas?.[z.id];
+    // Un NOAA atrasado no pisa un dato anterior más reciente.
+    const dato = nueva && anterior && atrasada(nueva, ahora) && anterior.fecha > nueva.fecha ? anterior : nueva ?? anterior;
     if (dato) resultado[z.id] = dato;
   }
   if (!Object.keys(resultado).length) throw new Error(Object.values(errores)[0] ?? 'No hay zonas que leer');

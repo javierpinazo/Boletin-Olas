@@ -347,7 +347,7 @@ function bloqueTemperatura() {
     el('div', { class: 'escala', role: 'img', 'aria-label': `${titular}` }, marca),
     el('div', { class: 'escala-rotulos' }, el('span', { text: `−${limite} °C` }), el('span', { text: 'habitual' }), el('span', { text: `+${limite} °C` })),
     graficoHistorico(),
-    el('p', { class: 'gris pequeno', text: `${medidas.every((m) => m.fuente === 'openmeteo') ? 'Dato del modelo Open-Meteo, usado porque NOAA no respondió' : 'Lectura satelital (NOAA OISST, preliminar)'} del ${fechaCorta(Date.parse(`${medidas[0].fecha}T12:00:00-05:00`))}; habitual = promedio 1991–2020 de ese día. Referencia de la zona, mar abierto frente a la costa: en la orilla puede variar.` }));
+    el('p', { class: 'gris pequeno', text: `${medidas.every((m) => m.fuente === 'openmeteo') ? 'Dato del modelo Open-Meteo, usado porque no hay lectura satelital reciente de NOAA' : 'Lectura satelital (NOAA OISST, preliminar)'} del ${fechaCorta(Date.parse(`${medidas[0].fecha}T12:00:00-05:00`))}; habitual = promedio 1991–2020 de ese día. Referencia de la zona, mar abierto frente a la costa: en la orilla puede variar.` }));
   plegable.addEventListener('toggle', () => { estado.tempAbierta = plegable.open; });
   // El aviso de dato atrasado queda siempre a la vista.
   return el('section', { class: `temperatura ${tono}` },
@@ -485,7 +485,8 @@ function modeloFicha(r) {
   if (!g) return { cifras: [], solAire: [], filas: [] };
   const cifra = (n) => {
     const valor = n.querySelector('.valor');
-    return { valor: valor.firstChild.textContent, unidad: valor.querySelector('small').textContent.trim(), etiqueta: n.querySelector('.etiqueta').textContent, color: colorDeNodo(n) };
+    const icono = [...n.classList].find((c) => c.startsWith('ico-'))?.slice(4) ?? null;
+    return { valor: valor.firstChild.textContent, unidad: valor.querySelector('small').textContent.trim(), etiqueta: n.querySelector('.etiqueta').textContent, color: colorDeNodo(n), icono };
   };
   const filas = [...g.querySelectorAll('.fila-graf')].filter((f) => f.querySelector('.rotulo').textContent).map((f) => {
     const tipo = f.querySelector('.celda') ? 'celda' : 'barra';
@@ -1329,44 +1330,45 @@ function panelGrafico(r) {
   const vientoMax = Math.max(...base.map((h) => h.dato.vientoKmh ?? 0));
   const rafagaMax = Math.max(...base.map((h) => h.dato.rafagaKmh ?? h.dato.vientoKmh ?? 0));
   const grado = gradoMar(hsMedia, u);
-  const cifra = (valor, unidad, etiqueta, color) => el('div', { class: `cifra ${color}` },
+  // `icono` dice qué mide la cifra: el dibujo no depende de su posición, que cambia según el deporte.
+  const cifra = (valor, unidad, etiqueta, color, icono) => el('div', { class: `cifra ${color}${icono ? ` ico-${icono}` : ''}` },
     el('span', { class: 'valor' }, valor, el('small', { text: ` ${unidad}` })),
     el('span', { class: 'etiqueta', text: etiqueta }));
   const { escalaMar, reglas } = perfil();
   const direccion = direccionMedia(base);
   const deTierra = direccion !== null && esTerral(direccion, u, r.playa.orientacion);
   const colorDe = (factor) => colorSegunPerfil(perfil(), base, [factor]);
-  const cifraOla = () => cifra(num1(hsMedia), 'm', 'Ola media', colorDe('altura'));
-  const cifraViento = (etiqueta) => cifra(vel(vientoMax), unidadVel(), etiqueta, colorDe('viento'));
+  const cifraOla = () => cifra(num1(hsMedia), 'm', 'Ola media', colorDe('altura'), 'ola');
+  const cifraViento = (etiqueta) => cifra(vel(vientoMax), unidadVel(), etiqueta, colorDe('viento'), 'viento');
   let tres;
   if (escalaMar) {
     tres = [
       cifra(num1(hsMedia), 'm', `Ola · ${ETIQUETA_GRADO[grado].replace('Mar ', '').toLowerCase()}`,
-        colorSegunPerfil(perfil(), base, ['altura'], COLOR_GRADO[grado])),
-      cifra(vel(vientoMax), unidadVel(), 'Viento máx.', colorSegunPerfil(perfil(), base, ['viento'], colorViento(vientoMax, u))),
-      cifra(vel(rafagaMax), unidadVel(), 'Ráfaga máx.', colorSegunPerfil(perfil(), base, ['rafagas'], colorRafaga(rafagaMax, u).color)),
+        colorSegunPerfil(perfil(), base, ['altura'], COLOR_GRADO[grado]), 'ola'),
+      cifra(vel(vientoMax), unidadVel(), 'Viento máx.', colorSegunPerfil(perfil(), base, ['viento'], colorViento(vientoMax, u)), 'viento'),
+      cifra(vel(rafagaMax), unidadVel(), 'Ráfaga máx.', colorSegunPerfil(perfil(), base, ['rafagas'], colorRafaga(rafagaMax, u).color), 'rafaga'),
     ];
   } else if (reglas.ola === 'rango') {
     const periodos = base.map(periodoDe).filter((v) => typeof v === 'number');
     tres = [
       cifraOla(),
       cifra(periodos.length ? num1(periodos.reduce((a, b) => a + b, 0) / periodos.length) : '—', 's',
-        base.every((h) => typeof h.dato.tpPico === 'number') ? 'Periodo pico' : 'Periodo', colorDe('periodo')),
+        base.every((h) => typeof h.dato.tpPico === 'number') ? 'Periodo pico' : 'Periodo', colorDe('periodo'), 'periodo'),
       cifraViento(deTierra ? 'Viento máx. · de tierra' : 'Viento máx.'),
     ];
   } else if (reglas.viento === 'rango') {
     tres = [
       cifraViento('Viento máx.'),
-      cifra(vel(rafagaMax), unidadVel(), 'Ráfaga máx.', colorDe('rafagas')),
+      cifra(vel(rafagaMax), unidadVel(), 'Ráfaga máx.', colorDe('rafagas'), 'rafaga'),
       cifra(direccion === null ? '—' : CARDINALES[Math.round(direccion / 45) % 8], '', deTierra ? 'Viene de tierra' : 'Dirección',
-        deTierra ? 'rojo' : 'neutro'),
+        deTierra ? 'rojo' : 'neutro', 'direccion'),
     ];
   } else {
     const bajas = r.mareas.filter((m) => m.tipo === 'bajamar').map((m) => m.hora);
     tres = [
       cifraOla(),
       cifraViento('Viento máx.'),
-      cifra(bajas.length ? bajas.join(' y ') : '—', 'h', 'Marea baja', colorDe('marea')),
+      cifra(bajas.length ? bajas.join(' y ') : '—', 'h', 'Marea baja', colorDe('marea'), 'marea'),
     ];
   }
   const cifras = el('div', { class: 'cifras' }, tres);

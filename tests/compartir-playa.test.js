@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { textoPlaya, partirLineas, dibujarPlaya, PASOS_OLEAJE } from '../site/js/compartir-playa.js';
+import { textoPlaya, partirLineas, dibujarPlaya, PASOS_OLEAJE, ICONOS } from '../site/js/compartir-playa.js';
 
 const leer = (r) => fs.readFileSync(new URL(r, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const celdas = (colores, alto = 1) => colores.map((color) => ({ color, alto, pasada: false }));
@@ -136,4 +136,40 @@ test('la imagen abierta se actualiza cuando llega SENAMHI', () => {
 
 test('sin conexión: la caché incluye el módulo', () => {
   assert.ok(leer('../site/sw.js').includes("'./js/compartir-playa.js'"));
+});
+
+test('cada cifra lleva el ícono de lo que mide, no el de su posición', () => {
+  const trazos = [];
+  globalThis.Path2D = class { constructor(d) { trazos.push(d); } };
+  try {
+    const cifra = (icono) => ({ valor: '1', unidad: '', etiqueta: icono, color: 'verde', icono });
+    dibujar({ ...datos, cifras: [cifra('ola'), cifra('periodo'), cifra('viento')], solAire: [] });
+    assert.deepEqual(trazos, [ICONOS.ola, ICONOS.periodo, ICONOS.viento]);
+  } finally {
+    delete globalThis.Path2D;
+  }
+});
+
+test('ficha: surf, viento y buceo nombran sus íconos y hay estilo para cada uno', () => {
+  const panel = funcion('panelGrafico');
+  for (const nombre of ['ola', 'periodo', 'viento', 'rafaga', 'direccion', 'marea']) {
+    assert.ok(panel.includes(`'${nombre}'`), nombre);
+    assert.ok(leer('../site/style.css').includes(`.cifra.ico-${nombre} {`), nombre);
+    assert.ok(ICONOS[nombre], nombre);
+  }
+  assert.ok(!leer('../site/style.css').includes('.cifra:nth-child('));
+  assert.ok(funcion('modeloFicha').includes('ico-'));
+});
+
+test('temperatura: el texto no afirma que NOAA falló cuando solo está atrasado', () => {
+  assert.ok(app.includes('no hay lectura satelital reciente de NOAA'));
+});
+
+test('compartir esta playa lleva el símbolo de WhatsApp, en el enlace y en su botón', () => {
+  const css = leer('../site/style.css');
+  const regla = css.split('}').find((r) => r.includes('.compartir-playa summary::before') && r.includes('.compartir-playa a.boton-oceano::before'));
+  assert.ok(regla, 'una regla para los dos');
+  assert.ok(regla.includes('data:image/svg+xml'));
+  assert.ok(regla.includes('%2325d366'), 'verde de WhatsApp');
+  assert.ok(css.includes('justify-content: flex-start; min-height: 44px'), 'el símbolo queda junto al texto');
 });

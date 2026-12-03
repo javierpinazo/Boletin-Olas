@@ -49,12 +49,15 @@ const UTIL = ANCHO - X * 2;
 const TITULO = (t) => `700 ${t}px "Space Grotesk", "Segoe UI", system-ui, sans-serif`;
 const CUERPO = (p) => (t) => `${p} ${t}px Inter, "Segoe UI", system-ui, sans-serif`;
 
-// Íconos de trazo de las tres cifras (mismo dibujo y orden que en la ficha).
-const ICONOS = [
-  'M2 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 17c2-2 4-2 6 0s4 2 6 0 4-2 6 0',
-  'M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7',
-  'M13 2 4 14h7l-1 8 9-12h-7l1-8z',
-];
+// Íconos de trazo según lo que mide cada cifra (mismo dibujo que en la ficha, ver style.css).
+export const ICONOS = {
+  ola: 'M2 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 17c2-2 4-2 6 0s4 2 6 0 4-2 6 0',
+  viento: 'M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7',
+  rafaga: 'M13 2 4 14h7l-1 8 9-12h-7l1-8z',
+  periodo: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l4 2',
+  direccion: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M16 8l-2.5 5.5L8 16l2.5-5.5z',
+  marea: 'M12 3v9M8 7l4-4 4 4M2 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0',
+};
 
 function caja(ctx, x, y, w, h, r, color) {
   const radio = Math.min(r, w / 2, h / 2);
@@ -116,7 +119,7 @@ function recuadros(ctx, cifras, y, alto, conIconos) {
     const x = X + i * (w + hueco);
     const centro = x + w / 2;
     caja(ctx, x, y, w, alto, 26, CAJA);
-    if (conIconos) icono(ctx, ICONOS[i], centro, y + 16, 40);
+    if (conIconos && ICONOS[c.icono]) icono(ctx, ICONOS[c.icono], centro, y + 16, 40);
     const base = y + (conIconos ? 116 : 62);
     linea(ctx, [c.valor, c.unidad].filter(Boolean).join(' '), centro, base, w - 24, 58, TITULO, CIFRA[c.color] ?? TEXTO, 'center');
     linea(ctx, c.etiqueta, centro, base + 38, w - 24, 26, CUERPO(500), SUAVE, 'center');

@@ -100,3 +100,46 @@ test('escribirTempMar: un archivo con el formato antiguo cuenta como sin previo 
   await escribirTempMar([CALLAO], destino, { fetchFn: async () => ok(DATOS), ahora: AHORA });
   assert.equal(JSON.parse(fs.readFileSync(destino, 'utf8')).zonas.callao.actual, 23.3);
 });
+
+// ---------- El satélite puede quedarse atrás sin dar error ----------
+const fuentes = ({ noaa, om }) => {
+  const f = async (url) => {
+    f.urls.push(String(url));
+    if (!String(url).includes('open-meteo')) return ok(csv(`${noaa}T12:00:00Z,0,0,0,25`));
+    if (!om) return { ok: false, status: 503 };
+    return { ok: true, status: 200, json: async () => ({ hourly: { time: [`${om}T08:00`], sea_surface_temperature: [26] } }) };
+  };
+  f.urls = [];
+  return f;
+};
+const HOY = new Date('2026-12-03T17:00:00Z');
+
+test('NOAA con más de 3 días de atraso: se usa Open-Meteo, que está al día', async () => {
+  const t = await construirTempMar([CALLAO], { fetchFn: fuentes({ noaa: '2026-11-28', om: '2026-12-03' }), ahora: HOY, espera: 0 });
+  assert.deepEqual([t.zonas.callao.fuente, t.zonas.callao.fecha, t.zonas.callao.actual], ['openmeteo', '2026-12-03', 26]);
+  assert.match(t.fuente, /Open-Meteo/);
+});
+
+test('NOAA con 3 días de atraso todavía vale: no se pide el respaldo', async () => {
+  const f = fuentes({ noaa: '2026-11-30', om: '2026-12-03' });
+  const t = await construirTempMar([CALLAO], { fetchFn: f, ahora: HOY, espera: 0 });
+  assert.equal(t.zonas.callao.fuente, 'oisst');
+  assert.ok(!f.urls.some((u) => u.includes('open-meteo')));
+});
+
+test('NOAA atrasado y respaldo caído: queda el dato de NOAA con su fecha', async () => {
+  const t = await construirTempMar([CALLAO], { fetchFn: fuentes({ noaa: '2026-11-28', om: null }), ahora: HOY, espera: 0 });
+  assert.deepEqual([t.zonas.callao.fuente, t.zonas.callao.fecha], ['oisst', '2026-11-28']);
+});
+
+test('NOAA atrasado y respaldo caído: no pisa un dato anterior más reciente', async () => {
+  const previo = { zonas: { callao: { fecha: '2026-12-02', actual: 26.2, fuente: 'openmeteo', serie: [], leidoEn: '2026-12-02T11:00:00Z' } } };
+  const t = await construirTempMar([CALLAO], { fetchFn: fuentes({ noaa: '2026-11-28', om: null }), ahora: HOY, espera: 0, previo });
+  assert.equal(t.zonas.callao.fecha, '2026-12-02');
+});
+
+test('un dato satelital atrasado no cuenta como vigente aunque se haya leído hace poco', async () => {
+  const previo = { zonas: { callao: { fecha: '2026-11-28', actual: 25, fuente: 'oisst', serie: [], leidoEn: '2026-12-03T11:00:00Z' } } };
+  const t = await construirTempMar([CALLAO], { fetchFn: fuentes({ noaa: '2026-11-28', om: '2026-12-03' }), ahora: HOY, espera: 0, previo });
+  assert.equal(t.zonas.callao.fecha, '2026-12-03');
+});
