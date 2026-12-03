@@ -109,3 +109,11 @@ El usuario pidió incluir los avisos de SENAMHI en la playa y quitar la tarjeta 
 - El bloque "Clima del día" habla de una playa: sus avisos se filtran por esa playa (reemplaza al filtro por todas las
   playas en pantalla).
 - Si no se pueden leer los avisos, lo dice el bloque, una sola vez; las tarjetas no repiten el mensaje.
+
+## Cambio pedido tras publicar (2026-12-03)
+
+El usuario pidió quitar el bloque general "Clima del día" y poner esa información arriba de cada tarjeta de playa, en
+lugar de la línea de avisos. Cada tarjeta tiene su propio clima, cerrado por defecto y expandible (tabla hora a hora,
+sol, pronóstico y avisos de su zona). Ya no hay "mejor opción" en esto. Reemplaza al enfoque A y a la línea de avisos
+suelta. Si no se pueden leer los avisos, lo dice cada tarjeta.
+

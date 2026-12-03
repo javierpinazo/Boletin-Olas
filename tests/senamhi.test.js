@@ -137,7 +137,7 @@ test('la pestaña abierta vuelve a leer', () => {
 });
 
 test('nada de SENAMHI puede dejar la pantalla sin semáforo', () => {
-  for (const nombre of ['contenidoDia', 'lineaPronostico']) {
+  for (const nombre of ['contenidoClima']) {
     const cuerpo = app.slice(app.indexOf(`function ${nombre}(`)).split('\n}\n')[0];
     assert.match(cuerpo, /try \{[\s\S]*\} catch/, nombre);
   }
@@ -157,7 +157,7 @@ test('al llegar SENAMHI se cambian solo sus huecos, sin repintar la pantalla', (
 test('bloque del clima: textos, lugar y estilo neutro', () => {
   assert.match(app, /No pude comprobar los avisos de SENAMHI/);
   assert.match(app, /Avisos generales: en tu playa pueden no aplicar/);
-  assert.match(app, /bloqueOleaje\(oleaje\),\s*bloqueClima\(resultados\),/);
+  assert.match(app, /bloqueOleaje\(oleaje\),\s*bloqueTemperatura\(\),/);
   const reglas = leer('../site/style.css').match(/\.(clima-dia|pronostico-senamhi)[^{}]*\{[^}]*\}/g) ?? [];
   assert.ok(reglas.length >= 2);
   for (const r of reglas) assert.doesNotMatch(r, /--(c-)?(verde|amarillo|naranja|rojo)|border-left/);

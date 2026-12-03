@@ -86,12 +86,19 @@ test('títulos y nombres cortos', () => {
 const leer = (r) => fs.readFileSync(new URL(r, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const app = leer('../site/js/app.js');
 
-test('bloque: cerrado por defecto, recuerda si se abrió y habla de la mejor opción', () => {
-  assert.match(app, /climaAbierto: false/);
-  const bloque = app.slice(app.indexOf('function bloqueClima(')).split('\n}\n')[0];
-  assert.match(bloque, /estadoDia\(resultados\)\.mejor\?\.playa/);
-  assert.match(bloque, /el\('details', estado\.climaAbierto \? \{ open: '' \} : \{\}/);
-  assert.match(bloque, /addEventListener\('toggle'/);
+test('cada playa tiene su clima arriba de la tarjeta, cerrado por defecto y recordando cuáles se abrieron', () => {
+  assert.match(app, /climaAbiertos: new Set\(\)/);
+  const clima = app.slice(app.indexOf('function climaPlaya(')).split('\n}\n')[0];
+  assert.match(clima, /el\('details', estado\.climaAbiertos\.has\(r\.playa\.id\) \? \{ open: '' \} : \{\}/);
+  assert.match(clima, /addEventListener\('toggle'/);
+  for (const parte of ['texto', 'avisos', 'detalle']) assert.ok(clima.includes(`contenidoClima('${parte}', r.playa)`), parte);
+  const tarjeta = app.slice(app.indexOf('function tarjeta(')).split('\n}\n')[0];
+  assert.match(tarjeta, /el\('article', \{ class: 'playa' \}, cabecera, climaPlaya\(r\), avisosFicha\(r\)/);
+  assert.match(tarjeta, /class: 'playa sin-datos'[\s\S]*?climaPlaya\(r\)/);
+});
+
+test('ya no hay bloque general ni líneas sueltas de SENAMHI en la tarjeta', () => {
+  assert.doesNotMatch(app, /bloqueClima|lineaPronostico|lineaAvisosPlaya|detalleAvisosPlaya|Avisos de SENAMHI en la costa/);
 });
 
 test('el clima no toca el semáforo', () => {
@@ -103,37 +110,27 @@ test('el clima no toca el semáforo', () => {
 
 test('en el celular la tabla se desplaza dentro de su recuadro sin ensanchar la página', () => {
   const css = leer('../site/style.css');
+  assert.ok(css.includes('.playa, .playa.sin-datos { min-width: 0; }'), 'la tarjeta puede encogerse');
   assert.match(css, /\.clima-dia \{[^}]*min-width: 0;/);
   assert.match(css, /\.clima-tabla \{[^}]*overflow-x: auto;/);
 });
 
 test('sin conexión: versión nueva con el módulo del clima', () => {
   const sw = leer('../site/sw.js');
-  assert.match(sw, /const VERSION = 'olas-v18';/);
+  assert.match(sw, /const VERSION = 'olas-v19';/);
   assert.match(sw, /'\.\/js\/clima\.js'/);
 });
 
 // ---------- Avisos dentro de cada playa ----------
-test('cada playa muestra sus avisos: a la vista en la tarjeta y el detalle al desplegar', () => {
-  const tarjeta = app.slice(app.indexOf('function tarjeta(')).split('\n}\n')[0];
-  assert.match(tarjeta, /el\('article', \{ class: 'playa' \}, cabecera, lineaAvisosPlaya\(r\.playa\)/);
-  assert.match(tarjeta, /lineaPronostico\(r\.playa\),\s*detalleAvisosPlaya\(r\.playa\),/);
-  assert.match(tarjeta, /class: 'playa sin-datos'[\s\S]*?lineaAvisosPlaya\(r\.playa\)/);
-});
-
-test('los avisos de una playa se filtran por su zona, también en el bloque que la nombra', () => {
+test('los avisos de una playa se filtran por su zona', () => {
   assert.match(app, /avisosParaPlayas\(vista\.avisos, \[playa\]\)/);
   assert.doesNotMatch(app, /avisosParaPlayas\([^)]*estado\.config\.playas\)/);
-  assert.doesNotMatch(app, /Avisos de SENAMHI en la costa/);
 });
 
-test('al llegar SENAMHI también se actualizan los avisos de cada tarjeta sin repintar', () => {
+test('al llegar SENAMHI se actualiza el clima de cada tarjeta sin repintar', () => {
   const repintar = app.slice(app.indexOf('function repintarSenamhi(')).split('\n}\n')[0];
-  assert.match(repintar, /HUECOS_PLAYA/);
+  assert.match(repintar, /contenidoClima\(parte, estado\.catalogo\.playas\.find/);
   assert.doesNotMatch(repintar, /\bpintar\(\)/);
-  for (const nombre of ['lineaAvisosPlaya', 'detalleAvisosPlaya']) {
-    assert.match(app.slice(app.indexOf(`function ${nombre}(`)).split('\n}\n')[0], /huecoSeguro\(/, nombre);
-  }
 });
 
 // ---------- Hallazgos de la revisión ----------
