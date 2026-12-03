@@ -20,6 +20,7 @@ import { panelSelector } from './selector.js';
 import { barraVisible } from './barra-marca.js';
 import { URL_AVISOS, vistaAvisos, pronosticoDelDia, localidadesDe, tocaReleer } from './senamhi.js';
 import { cargarAvisos, cargarPronosticos } from './senamhi-cargar.js';
+import { resumenClima, lineaResumen, avisosParaPlayas, tituloCorto, lineaAvisos } from './clima.js';
 
 const SIMBOLO = { verde: '✔', amarillo: '⚠', naranja: '▲', rojo: '✖' };
 const ETIQUETA = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
@@ -74,6 +75,8 @@ const estado = {
   listas: null, marPorId: new Map(), consultado: [], consultadoPorId: new Map(), editando: false,
   // SENAMHI se consulta aparte del resto. avisos: undefined consultando, null sin lectura; pronósticos por localidad.
   senamhi: { avisos: undefined, pronosticos: new Map(), intento: 0, turno: 0 },
+  // Bloque "Clima del día": cerrado salvo que se abra; climaDe es la playa de la que habla.
+  climaAbierto: false, climaDe: null,
 };
 if (deporteDeHash(location.hash)) guardarDeporte(almacen(), estado.deporte);
 
@@ -362,49 +365,110 @@ const hueco = (id, ...contenido) => el('div', { 'data-senamhi': id }, ...conteni
 function repintarSenamhi() {
   for (const nodo of document.querySelectorAll('[data-senamhi]')) {
     const id = nodo.getAttribute('data-senamhi');
-    const nuevo = id === 'avisos' ? bloqueAvisosSenamhi() : lineaPronostico(estado.catalogo.playas.find((p) => p.id === id));
+    const nuevo = id.startsWith('dia:') ? contenidoDia(id.slice(4)) : lineaPronostico(estado.catalogo.playas.find((p) => p.id === id));
     if (nuevo.textContent !== nodo.textContent) nodo.replaceChildren(...nuevo.childNodes);
   }
 }
 
-function avisosSenamhi(vista) {
-  if (vista.tipo === 'nada') return null;
-  return el('section', { class: 'avisos-senamhi' },
-    el('h2', { text: 'Avisos de SENAMHI en la costa' }),
-    vista.tipo === 'sin-comprobar'
-      ? el('p', { text: 'No pude comprobar los avisos de SENAMHI' })
-      : [
-        el('ul', {}, vista.avisos.map((a) => el('li', {},
-          el('strong', { text: `Aviso N.º ${a.numero}` }),
-          el('span', { text: a.titulo }),
-          el('span', { class: 'gris', text: `Del ${fechaDeAviso(a.inicio)} al ${fechaDeAviso(a.fin)}` }),
-          a.nivel ? el('span', { class: 'gris', text: `Nivel máximo del aviso: ${a.nivel}; en tu playa puede ser menor o no aplicar` }) : null))),
-        el('p', { class: 'gris pequeno', text: `Avisos generales, no por playa. No cambian el semáforo. Leídos ${momento(vista.leidoEn)}.` }),
-      ],
-    el('p', {}, el('a', { href: URL_AVISOS, target: '_blank', rel: 'noopener noreferrer', text: 'Ver avisos en SENAMHI' })));
+// Pronóstico de SENAMHI del día para la localidad de la playa, o null.
+function pronosticoDe(playa) {
+  const localidad = (estado.catalogo.localidadesSenamhi ?? []).find((l) => l.id === playa.localidadSenamhi);
+  const dia = localidad && pronosticoDelDia(estado.senamhi.pronosticos.get(playa.localidadSenamhi), fechaDelDia(estado.dia), Date.now());
+  return dia ? { localidad, ...dia } : null;
 }
 
-// Avisos de SENAMHI relacionados con la costa. Son generales: no se sabe qué playas cubren y no cambian el semáforo.
-// Un dato inesperado de SENAMHI nunca puede dejar la pantalla sin semáforo.
-function bloqueAvisosSenamhi() {
-  try {
-    return hueco('avisos', avisosSenamhi(vistaDeAvisos()));
-  } catch (e) {
-    console.warn(`Avisos de SENAMHI: ${e.message}`);
-    return hueco('avisos', avisosSenamhi({ tipo: 'sin-comprobar' }));
-  }
-}
+// La localidad puede abarcar una zona amplia: por eso se nombra.
+const parrafoPronostico = (p) => (p
+  ? el('p', { class: 'pronostico-senamhi', text: `SENAMHI · ${p.localidad.nombre}: ${p.texto} Máx. ${p.max} °C, mín. ${p.min} °C.` })
+  : null);
 
-// Pronóstico de SENAMHI para la localidad de la playa (puede abarcar una zona amplia: por eso se nombra).
+// Línea de SENAMHI dentro de la tarjeta de una playa.
 function lineaPronostico(playa) {
   try {
-    const localidad = (estado.catalogo.localidadesSenamhi ?? []).find((l) => l.id === playa.localidadSenamhi);
-    const d = localidad && pronosticoDelDia(estado.senamhi.pronosticos.get(playa.localidadSenamhi), fechaDelDia(estado.dia), Date.now());
-    return hueco(playa.id, d ? el('p', { class: 'pronostico-senamhi', text: `SENAMHI · ${localidad.nombre}: ${d.texto} Máx. ${d.max} °C, mín. ${d.min} °C.` }) : null);
+    return hueco(playa.id, parrafoPronostico(pronosticoDe(playa)));
   } catch (e) {
     console.warn(`Pronóstico de SENAMHI: ${e.message}`);
     return hueco(playa.id);
   }
+}
+
+// ---------- Clima del día ----------
+const mayuscula = (t) => t.charAt(0).toLocaleUpperCase('es') + t.slice(1);
+const SIN_AVISOS = 'No pude comprobar los avisos de SENAMHI';
+const enlaceAvisos = () => el('p', {}, el('a', { href: URL_AVISOS, target: '_blank', rel: 'noopener noreferrer', text: 'Ver avisos en SENAMHI' }));
+
+// Las partes del bloque que vienen de SENAMHI: 'texto' y 'avisos-linea' (se ven cerrado) y 'detalle' (abierto).
+// Un dato inesperado de SENAMHI nunca puede dejar la pantalla sin semáforo.
+function contenidoDia(parte) {
+  try {
+    const { playa, etiquetaCielo } = estado.climaDe;
+    if (parte === 'texto') {
+      const texto = pronosticoDe(playa)?.texto ?? (etiquetaCielo ? mayuscula(etiquetaCielo) : null);
+      return hueco('dia:texto', texto ? el('p', { class: 'clima-texto', text: texto }) : null);
+    }
+    const vista = vistaDeAvisos();
+    const avisos = vista.tipo === 'lista' ? avisosParaPlayas(vista.avisos, estado.config.playas) : [];
+    if (parte === 'avisos-linea') {
+      const linea = vista.tipo === 'sin-comprobar' ? `⚠ ${SIN_AVISOS}` : avisos.length ? lineaAvisos(avisos) : null;
+      return hueco('dia:avisos-linea', linea ? el('p', { class: 'clima-avisos', text: linea }) : null);
+    }
+    return hueco('dia:detalle',
+      parrafoPronostico(pronosticoDe(playa)),
+      vista.tipo === 'sin-comprobar' ? el('p', { text: SIN_AVISOS }) : null,
+      avisos.length ? [
+        el('ul', {}, avisos.map((a) => el('li', {},
+          el('strong', { text: tituloCorto(a.titulo) }),
+          el('span', { class: 'gris', text: `Hasta el ${fechaDeAviso(a.fin)}${a.nivel ? ` · nivel máx. ${a.nivel}` : ''}` })))),
+        el('p', { class: 'gris pequeno', text: `Avisos generales: en tu playa pueden no aplicar. Leídos ${momento(vista.leidoEn)}.` }),
+      ] : null,
+      enlaceAvisos());
+  } catch (e) {
+    console.warn(`SENAMHI en el clima del día: ${e.message}`);
+    return hueco(`dia:${parte}`, parte === 'avisos-linea' ? el('p', { class: 'clima-avisos', text: `⚠ ${SIN_AVISOS}` }) : null);
+  }
+}
+
+const COLUMNAS_CLIMA = [
+  ['UV', (d) => (typeof d.uv === 'number' ? String(Math.round(d.uv)) : null)],
+  ['Visibilidad', (d) => (typeof d.visibilidad === 'number' ? `${num1(d.visibilidad / 1000)} km` : null)],
+  ['Sensación', (d) => (typeof d.sensacion === 'number' ? `${Math.round(d.sensacion)} °C` : null)],
+  ['Lluvia', (d) => (typeof d.lluvia === 'number' ? `${num1(d.lluvia)} mm${typeof d.probLluvia === 'number' ? ` · ${d.probLluvia} %` : ''}` : null)],
+  ['Humedad', (d) => (typeof d.humedad === 'number' ? `${d.humedad} %` : null)],
+];
+
+function tablaClima(horas) {
+  if (!horas.some((h) => COLUMNAS_CLIMA.some(([, ver]) => ver(h.dato) !== null))) return null;
+  return el('div', { class: 'clima-tabla' }, el('table', {},
+    el('thead', {}, el('tr', {}, ['Hora', ...COLUMNAS_CLIMA.map(([t]) => t)].map((t) => el('th', { text: t })))),
+    el('tbody', {}, horas.map((h) => el('tr', {},
+      el('td', { text: `${Number(h.hora.slice(11, 13))} h` }),
+      COLUMNAS_CLIMA.map(([, ver]) => el('td', { text: ver(h.dato) ?? '—' })))))));
+}
+
+// Clima y pronóstico del día de la "mejor opción" (si no hay, la primera playa), cerrado por defecto. Es
+// informativo: no cambia el semáforo.
+function bloqueClima(resultados) {
+  const mejor = estadoDia(resultados).mejor?.playa;
+  const r = resultados.find((x) => x.playa === mejor) ?? resultados[0];
+  if (!r) return null;
+  estado.climaDe = { playa: r.playa, etiquetaCielo: climaDelDia(r.horasDia)?.etiqueta ?? null };
+  const resumen = resumenClima(r.horasDia);
+  const linea = lineaResumen(resumen);
+  const antiguo = r.horasDia.length && estadoMar(estado.consultado[r.indice], Date.now()) === 'viejo';
+  const plegable = el('details', estado.climaAbierto ? { open: '' } : {},
+    el('summary', {},
+      el('span', { class: 'clima-cabecera' },
+        el('h2', { text: `Clima de ${NOMBRE_DIA[estado.dia].toLowerCase()} · ${r.playa.nombre}` }),
+        contenidoDia('texto'),
+        linea ? el('p', { class: 'clima-linea', text: linea }) : null,
+        antiguo ? el('p', { class: 'clima-linea', text: 'Datos del modelo de hace más de 4 horas' }) : null,
+        contenidoDia('avisos-linea'))),
+    tablaClima(r.horasDia),
+    resumen.sol ? el('p', { text: `Sol: ${resumen.sol.sale} – ${resumen.sol.pone}` }) : null,
+    contenidoDia('detalle'),
+    el('p', { class: 'gris pequeno', text: 'UV, visibilidad y sensación son de modelo (Open-Meteo), no medidos. La visibilidad es en el aire, no en el agua.' }));
+  plegable.addEventListener('toggle', () => { estado.climaAbierto = plegable.open; });
+  return el('section', { class: 'clima-dia' }, plegable);
 }
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -495,7 +559,7 @@ function piezas() {
     horaDelMar(),
     ...perfil().avisos.map((t) => el('p', { class: 'nota gris', text: t })),
     bloqueOleaje(oleaje),
-    bloqueAvisosSenamhi(),
+    bloqueClima(resultados),
     bloqueTemperatura(),
     oceano ? titularOceano(resultados) : mejorOpcion(resultados),
     ...resultados.map((r) => {
@@ -1087,6 +1151,7 @@ function tarjeta(r, oleaje) {
     el('td', { text: `${SIMBOLO[h.color]} ${motivoHora(h) || 'Verde'}` })));
   const detalles = el('details', estado.abiertas.has(r.playa.id) ? { open: '' } : {}, resumen,
     el('p', { class: 'motivo', text: r.motivo }),
+    lineaPronostico(r.playa),
     perfil().factoresZona ? el('p', { class: 'nota gris', text: `${notaFactor(r)}${dondeRegistrar()}` }) : null,
     perfil().factoresZona ? el('p', { class: 'nota gris', text: `${notaViento(r)}${dondeRegistrar()}` }) : null,
     notaPeriodo(r),
@@ -1099,7 +1164,7 @@ function tarjeta(r, oleaje) {
     if (detalles.open) estado.abiertas.add(r.playa.id);
     else estado.abiertas.delete(r.playa.id);
   });
-  return el('article', { class: 'playa' }, cabecera, lineaPronostico(r.playa), avisosFicha(r), panelGrafico(r), detalles);
+  return el('article', { class: 'playa' }, cabecera, avisosFicha(r), panelGrafico(r), detalles);
 }
 
 const pct = (v, max) => `${Math.max(6, Math.min(100, Math.round((v / max) * 100)))}%`;

@@ -1,6 +1,7 @@
 // Bloque "Clima del día": resumen del modelo, y qué avisos de SENAMHI tocan a las playas en pantalla.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   categoriaUv, textoHoras, resumenClima, lineaResumen, avisoToca, avisosParaPlayas, tituloCorto, nombreCorto, lineaAvisos,
 } from '../site/js/clima.js';
@@ -79,4 +80,30 @@ test('títulos y nombres cortos', () => {
   assert.deepEqual(nombres, ['calor de día', 'viento', 'llovizna', 'lluvia', 'niebla']);
   assert.equal(lineaAvisos([{ titulo: 'LLOVIZNA EN LA COSTA SUR' }]), '⚠ 1 aviso de SENAMHI: llovizna');
   assert.equal(lineaAvisos([{ titulo: 'LLOVIZNA EN LA COSTA SUR' }, { titulo: 'LLOVIZNA EN LA COSTA CENTRO' }]), '⚠ 2 avisos de SENAMHI: llovizna');
+});
+
+// ---------- Pantalla (cableado sobre el texto fuente; el aspecto se prueba en el navegador) ----------
+const leer = (r) => fs.readFileSync(new URL(r, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const app = leer('../site/js/app.js');
+
+test('bloque: cerrado por defecto, recuerda si se abrió y habla de la mejor opción', () => {
+  assert.match(app, /climaAbierto: false/);
+  const bloque = app.slice(app.indexOf('function bloqueClima(')).split('\n}\n')[0];
+  assert.match(bloque, /estadoDia\(resultados\)\.mejor\?\.playa/);
+  assert.match(bloque, /el\('details', estado\.climaAbierto \? \{ open: '' \} : \{\}/);
+  assert.match(bloque, /addEventListener\('toggle'/);
+});
+
+test('el filtro de zona usa las playas en pantalla y el clima no toca el semáforo', () => {
+  assert.match(app, /avisosParaPlayas\([^)]*estado\.config\.playas\)/);
+  const entre = (a, b) => app.slice(app.indexOf(a), app.indexOf(b));
+  assert.doesNotMatch(entre('function evaluarTodo', 'const COLOR_NIVEL'), /clima/i);
+  const score = leer('../site/js/score.js');
+  for (const palabra of ['uv', 'visibilidad', 'sensacion']) assert.ok(!score.split(/[^A-Za-z]+/).includes(palabra), palabra);
+});
+
+test('en el celular la tabla se desplaza dentro de su recuadro sin ensanchar la página', () => {
+  const css = leer('../site/style.css');
+  assert.match(css, /\.clima-dia \{[^}]*min-width: 0;/);
+  assert.match(css, /\.clima-tabla \{[^}]*overflow-x: auto;/);
 });
