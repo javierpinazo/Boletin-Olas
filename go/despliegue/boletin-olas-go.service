@@ -1,0 +1,21 @@
+# /etc/systemd/system/boletin-olas-go.service
+# La versión en Go: sirve la página y /api/actualizar, y lee los datos a sus horas (sin cron). Solo 127.0.0.1:8092.
+[Unit]
+Description=Boletin Olas en Go - pagina, actualizacion y tareas programadas
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=PayHub
+WorkingDirectory=/opt/boletin-olas
+ExecStart=/opt/boletin-olas/go/boletin servir -puerto 8092 -tareas
+Restart=on-failure
+RestartSec=5
+Nice=10
+MemoryMax=150M
+CPUQuota=50%
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
