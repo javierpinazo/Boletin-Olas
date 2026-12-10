@@ -18,7 +18,7 @@ export function armarSitio(raiz) {
       fs.mkdirSync(path.join(nueva, 'data'), { recursive: true });
       fs.copyFileSync(dhn, path.join(nueva, 'data', 'dhn.json'));
     }
-    for (const extra of ['temp-mar.json', 'grifos.json']) {
+    for (const extra of ['temp-mar.json', 'orilla.json', 'grifos.json']) {
       const origen = path.join(raiz, 'data', extra);
       if (!fs.existsSync(origen)) continue;
       fs.mkdirSync(path.join(nueva, 'data'), { recursive: true });

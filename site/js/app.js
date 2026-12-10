@@ -22,6 +22,7 @@ import { URL_AVISOS, vistaAvisos, pronosticoDelDia, localidadesDe, tocaReleer } 
 import { cargarAvisos, cargarPronosticos } from './senamhi-cargar.js';
 import { resumenClima, lineaResumen, avisosParaPlayas, tituloCorto, lineaAvisos } from './clima.js';
 import { textoPlaya, dibujarPlaya } from './compartir-playa.js';
+import { estacionesCercanas, haceDias } from './orilla.js';
 
 const SIMBOLO = { verde: '✔', amarillo: '⚠', naranja: '▲', rojo: '✖' };
 const ETIQUETA = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
@@ -65,7 +66,7 @@ async function cargarJson(url) {
 
 const estado = {
   dia: 0, config: null, dhn: null, mar: [], ahoraMs: 0, marMs: 0, diaCargado: null,
-  actualizando: false, ultimoRefresco: 0, tempMar: null, climaMar: null, grifos: null, salidas: [], abiertas: new Set(), mensajeSalidas: '',
+  actualizando: false, ultimoRefresco: 0, tempMar: null, climaMar: null, orilla: null, grifos: null, salidas: [], abiertas: new Set(), mensajeSalidas: '',
   // Mis playas: catálogo completo, ids elegidos y estado del panel para elegirlas.
   catalogo: null, ids: null, selector: false, consulta: '', cerca: null, ubicando: false, mensajeSelector: '', turno: 0,
   // Deporte que se muestra.
@@ -127,10 +128,11 @@ async function iniciar({ forzar = false, silencioso = false } = {}) {
   const playas = delCatalogo(playasACargar(estado.listas, DEPORTES));
   const json = (clave, url) => conCache(a, clave, () => cargarJson(url), { forzar }).then((r) => r.datos).catch(() => null);
   const claveMar = `mar:vps:${playas.map((p) => p.id).join(';')}`;
-  const [dhn, tempMar, climaMar, grifos, mar] = await Promise.all([
+  const [dhn, tempMar, climaMar, orilla, grifos, mar] = await Promise.all([
     cargarJson('./data/dhn.json').catch(() => null),
     json('temp-mar-zonas', './data/temp-mar.json'),
     json('clima-mar-zonas', './clima-mar.json'),
+    json('orilla', './data/orilla.json'),
     json('grifos', './data/grifos.json'),
     // El mar es la copia que la VPS consulta cada 3 h. Se pide siempre; la guardada solo sirve sin conexión.
     !playas.length ? null : conCache(a, claveMar, () => cargarMarServidor(playas, cargarJson), { forzar: true }).catch(() => null),
@@ -139,7 +141,7 @@ async function iniciar({ forzar = false, silencioso = false } = {}) {
   // Con el mar de la selección actual ya guardado, sobra el de selecciones anteriores (cada uno ocupa bastante).
   if (mar && !mar.vencido) podarCache(a, claveMar);
   // Playas y datos del mar se asignan juntos: van emparejados por posición.
-  Object.assign(estado, { config, dhn, tempMar, climaMar, grifos });
+  Object.assign(estado, { config, dhn, tempMar, climaMar, orilla, grifos });
   estado.marPorId = new Map(playas.map((p, i) => [p.id, mar?.datos[i]?.horas ?? null]));
   estado.consultadoPorId = new Map(playas.map((p, i) => [p.id, mar?.datos[i]?.consultadoEn]));
   estado.cargadoMs = Date.now();
@@ -193,6 +195,7 @@ async function refrescar({ forzar = false } = {}) {
       const fresco = (clave, url, actual) => conCache(a, clave, () => cargarJson(url), { forzar: true }).then((x) => x.datos).catch(() => actual);
       estado.dhn = await cargarJson('./data/dhn.json').catch(() => estado.dhn);
       estado.tempMar = await fresco('temp-mar-zonas', './data/temp-mar.json', estado.tempMar);
+      estado.orilla = await fresco('orilla', './data/orilla.json', estado.orilla);
       estado.grifos = await fresco('grifos', './data/grifos.json', estado.grifos);
       estado.ahoraMs = Date.now();
     }
@@ -309,6 +312,24 @@ function bloqueOleaje(oleaje) {
 // Temperatura del mar (NOAA OISST) frente a lo habitual de ese día del año (media 1991–2020).
 const diaDelAnio = (iso) => Math.floor((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${iso.slice(0, 4)}-01-01T00:00:00Z`)) / 864e5);
 
+// Lo medido en la orilla va aparte del satélite: es de otro lugar y de otro día, así que no se promedian ni se comparan.
+function bloqueOrilla() {
+  const { orilla, config } = estado;
+  const cercanasA = estacionesCercanas(config.playas, orilla, Date.now());
+  if (!cercanasA.length) return null;
+  return el('div', { class: 'orilla' },
+    el('h3', { text: 'Medido en la orilla' }),
+    el('ul', {}, cercanasA.map((e) => el('li', {},
+      el('strong', { text: `${num1(e.temp)} °C` }),
+      ` en ${e.nombre} · cerca de ${e.playas.join(', ')}`))),
+    el('p', { class: 'gris pequeno' },
+      `Promedio del ${fechaCorta(Date.parse(`${orilla.fecha}T12:00:00-05:00`))} (${haceDias(cercanasA[0].dias)}): IMARPE publica con atraso. Fuente: `,
+      el('a', { href: urlImarpe(orilla.url), target: '_blank', rel: 'noopener', text: 'IMARPE, Boletín Diario Oceanográfico' }), ' (CC BY 4.0).'));
+}
+
+// La dirección viene de un archivo externo: solo se acepta la de un identificador permanente o la del repositorio.
+const urlImarpe = (url) => (/^https:\/\/(hdl\.handle\.net|repositorio\.imarpe\.gob\.pe)\//.test(url ?? '') ? url : 'https://repositorio.imarpe.gob.pe/');
+
 function bloqueTemperatura() {
   const { tempMar, climaMar, config } = estado;
   if (!tempMar || !climaMar) return null;
@@ -347,7 +368,8 @@ function bloqueTemperatura() {
     el('div', { class: 'escala', role: 'img', 'aria-label': `${titular}` }, marca),
     el('div', { class: 'escala-rotulos' }, el('span', { text: `−${limite} °C` }), el('span', { text: 'habitual' }), el('span', { text: `+${limite} °C` })),
     graficoHistorico(),
-    el('p', { class: 'gris pequeno', text: `${medidas.every((m) => m.fuente === 'openmeteo') ? 'Dato del modelo Open-Meteo, usado porque no hay lectura satelital reciente de NOAA' : 'Lectura satelital (NOAA OISST, preliminar)'} del ${fechaCorta(Date.parse(`${medidas[0].fecha}T12:00:00-05:00`))}; habitual = promedio 1991–2020 de ese día. Referencia de la zona, mar abierto frente a la costa: en la orilla puede variar.` }));
+    el('p', { class: 'gris pequeno', text: `${medidas.every((m) => m.fuente === 'openmeteo') ? 'Dato del modelo Open-Meteo, usado porque no hay lectura satelital reciente de NOAA' : 'Lectura satelital (NOAA OISST, preliminar)'} del ${fechaCorta(Date.parse(`${medidas[0].fecha}T12:00:00-05:00`))}; habitual = promedio 1991–2020 de ese día. Referencia de la zona, mar abierto frente a la costa: en la orilla puede variar.` }),
+    bloqueOrilla());
   plegable.addEventListener('toggle', () => { estado.tempAbierta = plegable.open; });
   // El aviso de dato atrasado queda siempre a la vista.
   return el('section', { class: `temperatura ${tono}` },

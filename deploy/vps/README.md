@@ -162,3 +162,18 @@ Para publicar:
    Este paso es opcional: sin él, las copias se renuevan solas en menos de 3 h y la app omite lo que falte.
 3. Verificar que `https://olaspaddle.duckdns.org/data/mar/yuyos.json` trae `uv` y `visibilidad`, y probar en un
    celular. La versión nueva se ve en la segunda apertura.
+
+## Temperatura en la orilla, de IMARPE (2026-12-10)
+
+`job/orilla.js` lee el Boletín Diario Oceanográfico del repositorio de IMARPE (`repositorio.imarpe.gob.pe`, API pública,
+CC BY 4.0) y escribe `data/orilla.json`. Corre al final de `run.js` (lectura diaria y al abrir la página), pregunta como
+mucho cada 6 h y solo baja el PDF si hay boletín nuevo. Si falla, se conserva el archivo anterior. No hay que instalar nada.
+
+- La web de IMARPE y SIOFEN siguen detrás de la verificación de Cloudflare: no se usan.
+- El DNS de la VPS no resuelve ese nombre: `job/orilla.js` trae la IP de respaldo (`IP`). Si IMARPE cambia de servidor, hay
+  que actualizarla.
+- Su servidor no envía el certificado intermedio: está en `job/certs/`. Si un día falla por el certificado, revisa si IMARPE
+  cambió de emisor.
+- Llega con varios días de atraso: la app muestra la fecha de la medición y deja de mostrarla a los 15 días.
+
+Para publicar: `actualizar-codigo.sh` y luego `actualizar.sh`. nginx no cambia.

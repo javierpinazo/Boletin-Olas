@@ -230,6 +230,10 @@ footer p { margin: 6px 0; }
 .temperatura details[open] > summary::after { transform: rotate(-135deg); margin-bottom: -4px; }
 .temp-resumen { flex: 1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 10px; }
 .temp-resumen h2 { margin: 0; }
+.orilla { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--borde); }
+.orilla h3 { margin: 0 0 6px; font-size: 1rem; }
+.orilla ul { margin: 0 0 6px; padding: 0; list-style: none; }
+.orilla li { margin: 4px 0; }
 .temp-resumen strong { font-size: 1.25rem; margin-left: auto; }
 .temp-resumen .dif { flex-basis: 100%; font-size: .85rem; font-weight: 600; }
 .temperatura details[open] > summary { margin-bottom: 8px; }
