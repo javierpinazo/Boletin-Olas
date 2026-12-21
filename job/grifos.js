@@ -4,11 +4,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { leerXlsx } from './xlsx.js';
+import { tocaLeer } from './refresco.js';
 
 export const URL_EVPC = 'https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/2026/Registro-precios/Ultimos-Precios-Registrados-EVPC.xlsx';
 const MS_DIA = 86_400_000;
-// Se leen cada 3 h con su propia hora, no con la del DHN (que se lee cada hora). Son 170 min porque el cron pasa cada 15.
-export const MIN_ACTUALIZAR = 170;
 // Las fechas del registro son de Lima (UTC-5, sin horario de verano).
 const diaLima = (ahora) => Date.parse(new Date(ahora.getTime() - 5 * 3_600_000).toISOString().slice(0, 10));
 
@@ -95,11 +94,6 @@ export async function escribirGrifos(config, destino, { fetchFn = fetch, ahora =
   }
 }
 
-export function tocaLeerGrifos(generadoEn, ahora) {
-  const t = Date.parse(generadoEn);
-  return !Number.isFinite(t) || ahora.getTime() - t >= MIN_ACTUALIZAR * 60_000;
-}
-
 // 'reciente' (no consultó), 'actualizado' o 'fallo' (se conserva la copia y la siguiente vuelta lo reintenta).
 export async function actualizarGrifos(config, destino, { fetchFn = fetch, ahora = new Date() } = {}) {
   let generadoEn = null;
@@ -108,6 +102,6 @@ export async function actualizarGrifos(config, destino, { fetchFn = fetch, ahora
   } catch {
     // sin copia o dañada: se lee
   }
-  if (!tocaLeerGrifos(generadoEn, ahora)) return 'reciente';
+  if (!tocaLeer(generadoEn, ahora)) return 'reciente';
   return (await escribirGrifos(config, destino, { fetchFn, ahora })) ? 'actualizado' : 'fallo';
 }

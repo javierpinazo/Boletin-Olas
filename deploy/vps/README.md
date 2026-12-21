@@ -98,6 +98,11 @@ Facilito; Facilito en sí exige reCAPTCHA y no se lee) y escribe `data/grifos.js
 `actualizar-mar.sh` (no hay que instalar otro) y mira la hora de los propios precios. Si falla, se conserva el archivo anterior. Los grifos favoritos,
 el combustible y los tramos de la ruta están en `site/config.json` (`grifos`).
 
+## Temperatura del mar cada 3 h (2026-12-21)
+
+`job/run-temp-mar.js` revisa `data/temp-mar.json` cada 3 h, también desde `actualizar-mar.sh`. NOAA publica un dato por
+día, así que una zona leída hace menos de 12 h no se vuelve a pedir, salvo que el satélite vaya atrasado.
+
 ## Mar desde el servidor (2026-11-29)
 
 `deploy/vps/actualizar-mar.sh` consulta oleaje, viento, mareas y periodo pico de todo el catálogo. El cron de `PayHub`

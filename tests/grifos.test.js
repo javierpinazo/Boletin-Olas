@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { leerXlsx } from '../job/xlsx.js';
-import { construirGrifos, fechaExcel, escribirGrifos, tocaLeerGrifos, actualizarGrifos } from '../job/grifos.js';
+import { construirGrifos, fechaExcel, escribirGrifos, actualizarGrifos } from '../job/grifos.js';
+import { tocaLeer } from '../job/refresco.js';
 
 // Arma un .xlsx mínimo (zip con sharedStrings y una hoja) para probar el lector sin depender de un archivo real.
 function zip(entradas) {
@@ -119,12 +120,12 @@ test('construirGrifos: un precio de hoy sigue siendo de hoy por la noche en Lima
   assert.equal(dias('2026-11-21T05:30:00Z'), 1); // 21 nov, 00:30 en Lima
 });
 
-test('tocaLeerGrifos: cada 3 h según la hora de los propios precios', () => {
+test('tocaLeer: cada 3 h según la hora de la propia copia', () => {
   const hace = (min) => new Date(ahora.getTime() - min * 60_000).toISOString();
-  assert.equal(tocaLeerGrifos(hace(165), ahora), false);
-  assert.equal(tocaLeerGrifos(hace(170), ahora), true); // casi 3 h: el cron pasa cada 15 min
-  assert.equal(tocaLeerGrifos(null, ahora), true);
-  assert.equal(tocaLeerGrifos('no es una fecha', ahora), true);
+  assert.equal(tocaLeer(hace(165), ahora), false);
+  assert.equal(tocaLeer(hace(170), ahora), true); // casi 3 h: el cron pasa cada 15 min
+  assert.equal(tocaLeer(null, ahora), true);
+  assert.equal(tocaLeer('no es una fecha', ahora), true);
 });
 
 test('actualizarGrifos: no consulta si es reciente, lee si es antiguo y conserva la copia si falla', async (t) => {
@@ -153,10 +154,11 @@ test('actualizarGrifos: no consulta si es reciente, lee si es antiguo y conserva
   assert.equal(await actualizarGrifos(config, destino, { fetchFn: bien, ahora: mas(200) }), 'actualizado');
 });
 
-test('actualizar-mar.sh: lee los grifos aunque falle el mar, y publica si cambiaron', () => {
+test('actualizar-mar.sh: lee los grifos y la temperatura aunque falle el mar, y publica si cambiaron', () => {
   const sh = fs.readFileSync(new URL('../deploy/vps/actualizar-mar.sh', import.meta.url), 'utf8');
   assert.match(sh, /node job\/run-mar\.js \|\| estado=\$\?/);
   assert.match(sh, /node job\/run-grifos\.js \|\| /);
-  assert.match(sh, /cmp -s data\/grifos\.json _site\/data\/grifos\.json/);
+  assert.match(sh, /node job\/run-temp-mar\.js \|\| /);
+  assert.match(sh, /for f in grifos\.json temp-mar\.json; do/);
   assert.match(sh, /exit "\$estado"\s*$/);
 });

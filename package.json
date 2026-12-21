@@ -12,6 +12,7 @@
     "dhn": "node job/run.js",
     "mar": "node job/run-mar.js",
     "grifos": "node job/run-grifos.js",
+    "temp-mar": "node job/run-temp-mar.js",
     "build": "node scripts/build-site.mjs",
     "serve": "node scripts/serve.mjs",
     "valores": "node scripts/valores-hoy.mjs",
