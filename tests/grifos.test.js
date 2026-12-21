@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import { leerXlsx } from '../job/xlsx.js';
-import { construirGrifos, fechaExcel, escribirGrifos } from '../job/grifos.js';
+import { construirGrifos, fechaExcel, escribirGrifos, tocaLeerGrifos, actualizarGrifos } from '../job/grifos.js';
 
 // Arma un .xlsx mínimo (zip con sharedStrings y una hoja) para probar el lector sin depender de un archivo real.
 function zip(entradas) {
@@ -107,4 +110,53 @@ test('construirGrifos: con varias filas del mismo grifo gana la de registro más
 test('escribirGrifos: si Osinergmin falla no escribe nada ni lanza', async () => {
   const fallo = async () => ({ ok: false, status: 503 });
   await assert.doesNotReject(() => escribirGrifos(config, 'no-debe-existir/grifos.json', { fetchFn: fallo, ahora }));
+});
+
+test('construirGrifos: un precio de hoy sigue siendo de hoy por la noche en Lima', () => {
+  const filas = leerXlsx(xlsx([fila('1', 'MI GRIFO', 'ATE', 'AV. UNO', hoy, 22.5)]));
+  const dias = (iso) => construirGrifos(filas, { config, ahora: new Date(iso) }).favoritos[0].dias;
+  assert.equal(dias('2026-11-21T03:00:00Z'), 0); // 20 nov, 22:00 en Lima
+  assert.equal(dias('2026-11-21T05:30:00Z'), 1); // 21 nov, 00:30 en Lima
+});
+
+test('tocaLeerGrifos: cada 3 h según la hora de los propios precios', () => {
+  const hace = (min) => new Date(ahora.getTime() - min * 60_000).toISOString();
+  assert.equal(tocaLeerGrifos(hace(165), ahora), false);
+  assert.equal(tocaLeerGrifos(hace(170), ahora), true); // casi 3 h: el cron pasa cada 15 min
+  assert.equal(tocaLeerGrifos(null, ahora), true);
+  assert.equal(tocaLeerGrifos('no es una fecha', ahora), true);
+});
+
+test('actualizarGrifos: no consulta si es reciente, lee si es antiguo y conserva la copia si falla', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grifos-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const destino = path.join(dir, 'grifos.json');
+  const libro = xlsx([fila('1', 'MI GRIFO', 'ATE', 'AV. UNO', hoy, 22.5)]);
+  let consultas = 0;
+  const bien = async () => { consultas += 1; return { ok: true, arrayBuffer: async () => libro }; };
+  const mal = async () => { consultas += 1; return { ok: false, status: 503 }; };
+  const mas = (min) => new Date(ahora.getTime() + min * 60_000);
+
+  assert.equal(await actualizarGrifos(config, destino, { fetchFn: bien, ahora }), 'actualizado'); // sin copia
+  assert.equal(await actualizarGrifos(config, destino, { fetchFn: bien, ahora: mas(60) }), 'reciente');
+  assert.equal(consultas, 1);
+
+  const antes = fs.readFileSync(destino, 'utf8');
+  assert.equal(await actualizarGrifos(config, destino, { fetchFn: mal, ahora: mas(180) }), 'fallo');
+  assert.equal(fs.readFileSync(destino, 'utf8'), antes);
+
+  assert.equal(await actualizarGrifos(config, destino, { fetchFn: bien, ahora: mas(195) }), 'actualizado');
+  assert.equal(JSON.parse(fs.readFileSync(destino, 'utf8')).generadoEn, mas(195).toISOString());
+  assert.deepEqual(fs.readdirSync(dir), ['grifos.json']); // sin temporales
+
+  fs.writeFileSync(destino, '{"a medias'); // copia dañada: se vuelve a leer
+  assert.equal(await actualizarGrifos(config, destino, { fetchFn: bien, ahora: mas(200) }), 'actualizado');
+});
+
+test('actualizar-mar.sh: lee los grifos aunque falle el mar, y publica si cambiaron', () => {
+  const sh = fs.readFileSync(new URL('../deploy/vps/actualizar-mar.sh', import.meta.url), 'utf8');
+  assert.match(sh, /node job\/run-mar\.js \|\| estado=\$\?/);
+  assert.match(sh, /node job\/run-grifos\.js \|\| /);
+  assert.match(sh, /cmp -s data\/grifos\.json _site\/data\/grifos\.json/);
+  assert.match(sh, /exit "\$estado"\s*$/);
 });

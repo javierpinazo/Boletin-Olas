@@ -7,6 +7,10 @@ import { leerXlsx } from './xlsx.js';
 
 export const URL_EVPC = 'https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/2026/Registro-precios/Ultimos-Precios-Registrados-EVPC.xlsx';
 const MS_DIA = 86_400_000;
+// Se leen cada 3 h con su propia hora, no con la del DHN (que se lee cada hora). Son 170 min porque el cron pasa cada 15.
+export const MIN_ACTUALIZAR = 170;
+// Las fechas del registro son de Lima (UTC-5, sin horario de verano).
+const diaLima = (ahora) => Date.parse(new Date(ahora.getTime() - 5 * 3_600_000).toISOString().slice(0, 10));
 
 // Fecha de Excel (días desde 1899-12-30, con fracción) → 'YYYY-MM-DD'.
 export const fechaExcel = (serie) => new Date(Math.round((Number(serie) - 25569) * MS_DIA)).toISOString().slice(0, 10);
@@ -36,7 +40,7 @@ export function construirGrifos(filas, { config, ahora = new Date() }) {
   }
   const todos = [...porCodigo.values()].map((x) => ({
     ...x,
-    dias: Math.max(0, Math.round((ahora.getTime() - Date.parse(`${x.fecha}T12:00:00Z`)) / MS_DIA)),
+    dias: Math.max(0, Math.round((diaLima(ahora) - Date.parse(x.fecha)) / MS_DIA)),
   }));
   const vigentes = todos.filter((x) => x.dias * MS_DIA <= maxMs);
   const barato = (a, b) => a.precio - b.precio || a.dias - b.dias;
@@ -79,9 +83,31 @@ export async function escribirGrifos(config, destino, { fetchFn = fetch, ahora =
     const datos = construirGrifos(leerXlsx(await bajarEvpc(fetchFn)), { config, ahora });
     if (!datos.lima.length) throw new Error('El registro no trajo precios de Lima');
     fs.mkdirSync(path.dirname(destino), { recursive: true });
-    fs.writeFileSync(destino, `${JSON.stringify(datos)}\n`);
+    // Con temporal y renombrado: quien esté armando el sitio nunca copia un archivo a medias.
+    const temporal = `${destino}.${process.pid}.tmp`;
+    fs.writeFileSync(temporal, `${JSON.stringify(datos)}\n`);
+    fs.renameSync(temporal, destino);
     console.log(`grifos.json escrito: ${datos.favoritos.length} favoritos, ${datos.zonas.reduce((n, z) => n + z.grifos.length, 0)} en ruta, mediana S/ ${datos.medianaLima}`);
+    return true;
   } catch (e) {
     console.warn(`No pude actualizar los precios de grifos (se conserva lo anterior): ${e.message}`);
+    return false;
   }
+}
+
+export function tocaLeerGrifos(generadoEn, ahora) {
+  const t = Date.parse(generadoEn);
+  return !Number.isFinite(t) || ahora.getTime() - t >= MIN_ACTUALIZAR * 60_000;
+}
+
+// 'reciente' (no consultó), 'actualizado' o 'fallo' (se conserva la copia y la siguiente vuelta lo reintenta).
+export async function actualizarGrifos(config, destino, { fetchFn = fetch, ahora = new Date() } = {}) {
+  let generadoEn = null;
+  try {
+    generadoEn = JSON.parse(fs.readFileSync(destino, 'utf8')).generadoEn;
+  } catch {
+    // sin copia o dañada: se lee
+  }
+  if (!tocaLeerGrifos(generadoEn, ahora)) return 'reciente';
+  return (await escribirGrifos(config, destino, { fetchFn, ahora })) ? 'actualizado' : 'fallo';
 }

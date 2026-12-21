@@ -94,7 +94,8 @@ Registro del cron: `/home/PayHub/boletin-olas-cron.log`.
 
 `job/grifos.js` baja el Excel público de Osinergmin "Últimos precios registrados en EVPC" (el registro que alimenta
 Facilito; Facilito en sí exige reCAPTCHA y no se lee) y escribe `data/grifos.json`. Corre junto con el DHN en `run.js`
-(cron de las 6 a. m. y actualización al abrir la página). Si falla, se conserva el archivo anterior. Los grifos favoritos,
+(cron de las 6 a. m.) y, desde el 2026-12-21, cada 3 h con `job/run-grifos.js`, que lanza el cron de 15 minutos de
+`actualizar-mar.sh` (no hay que instalar otro) y mira la hora de los propios precios. Si falla, se conserva el archivo anterior. Los grifos favoritos,
 el combustible y los tramos de la ruta están en `site/config.json` (`grifos`).
 
 ## Mar desde el servidor (2026-11-29)
