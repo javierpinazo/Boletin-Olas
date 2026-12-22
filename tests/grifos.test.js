@@ -162,3 +162,56 @@ test('actualizar-mar.sh: lee los grifos y la temperatura aunque falle el mar, y 
   assert.match(sh, /for f in grifos\.json temp-mar\.json; do/);
   assert.match(sh, /exit "\$estado"\s*$/);
 });
+
+// ---------- Osinergmin abre una carpeta por año ----------
+const porAnio = (respuestas) => {
+  const f = async (url) => {
+    const anio = String(url).match(/SCOP-DOCS\/(\d{4})\//)[1];
+    f.anios.push(anio);
+    const r = respuestas[anio];
+    return typeof r === 'number' ? { ok: false, status: r } : { ok: true, status: 200, arrayBuffer: async () => r };
+  };
+  f.anios = [];
+  return f;
+};
+const libroCon = (serie, precio) => xlsx([fila('1', 'MI GRIFO', 'ATE', 'AV. UNO', serie, precio)]);
+const NOCHEVIEJA = 46387.5; // 2026-12-31
+
+test('escribirGrifos: usa la carpeta del año en curso en Lima y, solo si no existe, la del anterior', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grifos-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const destino = path.join(dir, 'grifos.json');
+  const precio = () => JSON.parse(fs.readFileSync(destino, 'utf8')).favoritos[0].precio;
+  const leer = async (respuestas, iso) => {
+    const f = porAnio(respuestas);
+    return [await escribirGrifos(config, destino, { fetchFn: f, ahora: new Date(iso) }), f.anios];
+  };
+  const viejo = libroCon(NOCHEVIEJA, 20);
+
+  // 31 dic, 22:00 en Lima (ya es 2027 en UTC)
+  assert.deepEqual(await leer({ 2026: viejo, 2027: 404 }, '2027-01-01T03:00:00Z'), [true, ['2026']]);
+  // 1 ene: todavía no abren la carpeta
+  assert.deepEqual(await leer({ 2026: viejo, 2027: 404 }, '2027-01-01T11:00:00Z'), [true, ['2027', '2026']]);
+  assert.equal(precio(), 20);
+  // ya la abrieron
+  assert.deepEqual(await leer({ 2026: viejo, 2027: libroCon(NOCHEVIEJA + 2, 21) }, '2027-01-02T17:00:00Z'), [true, ['2027']]);
+  assert.equal(precio(), 21);
+  // una caída no es una carpeta que falta: no se va al año anterior
+  assert.deepEqual(await leer({ 2026: viejo, 2027: 503 }, '2027-01-03T17:00:00Z'), [false, ['2027']]);
+  // un 404 pasajero no pisa los precios de 2027 con los de 2026
+  assert.deepEqual(await leer({ 2026: viejo, 2027: 404 }, '2027-01-04T17:00:00Z'), [false, ['2027', '2026']]);
+  assert.equal(precio(), 21);
+});
+
+test('escribirGrifos: si el grifo más reciente sale de la lista, el registro nuevo no se toma por antiguo', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grifos-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const destino = path.join(dir, 'grifos.json');
+  const otros = [2, 3].map((n) => fila(String(n), `G${n}`, 'ATE', 'AV. DOS', hoy - 1, 18 + n / 10));
+  const leer = (precio) => escribirGrifos(config, destino, {
+    ahora, fetchFn: async () => ({ ok: true, status: 200, arrayBuffer: async () => xlsx([...otros, fila('4', 'G4', 'ATE', 'AV. TRES', hoy, precio)]) }),
+  });
+  assert.equal(await leer(17), true);
+  assert.equal(await leer(25), true); // subió: ya no está entre los más baratos
+  assert.deepEqual(JSON.parse(fs.readFileSync(destino, 'utf8')).lima.map((g) => g.id), ['2', '3']);
+});

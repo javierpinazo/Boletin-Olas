@@ -6,7 +6,8 @@ import path from 'node:path';
 import { leerXlsx } from './xlsx.js';
 import { tocaLeer } from './refresco.js';
 
-export const URL_EVPC = 'https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/2026/Registro-precios/Ultimos-Precios-Registrados-EVPC.xlsx';
+// Osinergmin abre una carpeta por año y deja de actualizar la anterior la noche del 31 de diciembre.
+export const urlEvpc = (anio) => `https://www.osinergmin.gob.pe/seccion/centro_documental/hidrocarburos/SCOP/SCOP-DOCS/${anio}/Registro-precios/Ultimos-Precios-Registrados-EVPC.xlsx`;
 const MS_DIA = 86_400_000;
 // Las fechas del registro son de Lima (UTC-5, sin horario de verano).
 const diaLima = (ahora) => Date.parse(new Date(ahora.getTime() - 5 * 3_600_000).toISOString().slice(0, 10));
@@ -57,6 +58,8 @@ export function construirGrifos(filas, { config, ahora = new Date() }) {
 
   return {
     generadoEn: ahora.toISOString(),
+    // El precio más reciente de todo el registro, esté o no en las listas: así se reconoce un Excel de otro año.
+    registroHasta: todos.reduce((m, x) => (x.fecha > m ? x.fecha : m), ''),
     fuente: 'Osinergmin, últimos precios registrados por los grifos (SCOP/Facilito)',
     producto: g.etiqueta,
     unidad: 'galón',
@@ -70,17 +73,31 @@ export function construirGrifos(filas, { config, ahora = new Date() }) {
   };
 }
 
-export async function bajarEvpc(fetchFn = fetch) {
-  const r = await fetchFn(URL_EVPC, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BoletinOlas/1.0)' }, signal: AbortSignal.timeout(120_000) });
+// La del año en curso (en Lima); si todavía no existe (404), la del anterior. Otro fallo no cambia de año.
+export async function bajarEvpc(fetchFn = fetch, ahora = new Date()) {
+  const anio = new Date(diaLima(ahora)).getUTCFullYear();
+  const pedir = (a) => fetchFn(urlEvpc(a), { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BoletinOlas/1.0)' }, signal: AbortSignal.timeout(120_000) });
+  let r = await pedir(anio);
+  if (r.status === 404) r = await pedir(anio - 1);
   if (!r.ok) throw new Error(`Osinergmin respondió ${r.status}`);
   return Buffer.from(await r.arrayBuffer());
+}
+
+// Hasta qué día llegaba el registro de la copia guardada ('' si no hay copia, está dañada o es anterior a este campo).
+function registroGuardado(destino) {
+  try {
+    return JSON.parse(fs.readFileSync(destino, 'utf8')).registroHasta ?? '';
+  } catch {
+    return '';
+  }
 }
 
 // Dato accesorio: si falla, el job principal sigue y se conserva el archivo anterior.
 export async function escribirGrifos(config, destino, { fetchFn = fetch, ahora = new Date() } = {}) {
   try {
-    const datos = construirGrifos(leerXlsx(await bajarEvpc(fetchFn)), { config, ahora });
+    const datos = construirGrifos(leerXlsx(await bajarEvpc(fetchFn, ahora)), { config, ahora });
     if (!datos.lima.length) throw new Error('El registro no trajo precios de Lima');
+    if (datos.registroHasta < registroGuardado(destino)) throw new Error(`El registro es más antiguo que la copia (llega al ${datos.registroHasta})`);
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     // Con temporal y renombrado: quien esté armando el sitio nunca copia un archivo a medias.
     const temporal = `${destino}.${process.pid}.tmp`;
