@@ -173,8 +173,8 @@ Para publicar:
 ## Temperatura en la orilla, de IMARPE (2026-12-10)
 
 `job/orilla.js` lee el Boletín Diario Oceanográfico del repositorio de IMARPE (`repositorio.imarpe.gob.pe`, API pública,
-CC BY 4.0) y escribe `data/orilla.json`. Corre al final de `run.js` (lectura diaria y al abrir la página), pregunta como
-mucho cada 6 h y solo baja el PDF si hay boletín nuevo. Si falla, se conserva el archivo anterior. No hay que instalar nada.
+CC BY 4.0) y escribe `data/orilla.json`. Corre al final de `run.js` (lectura diaria) y con `job/run-orilla.js` desde
+`actualizar-mar.sh`; pregunta cada 3 h y solo baja el PDF si hay boletín nuevo. Si falla, se conserva el archivo anterior. No hay que instalar nada.
 
 - La web de IMARPE y SIOFEN siguen detrás de la verificación de Cloudflare: no se usan.
 - El DNS de la VPS no resuelve ese nombre: `job/orilla.js` trae la IP de respaldo (`IP`). Si IMARPE cambia de servidor, hay

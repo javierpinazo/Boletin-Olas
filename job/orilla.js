@@ -9,12 +9,12 @@ import path from 'node:path';
 import tls from 'node:tls';
 import { bloquesDeTexto } from './pdf-texto.js';
 import { MESES, fechaIso } from './tiempo.js';
+import { tocaLeer } from './refresco.js';
 
 const SERVIDOR = 'repositorio.imarpe.gob.pe';
 const IP = '45.232.105.213'; // el DNS de la VPS no resuelve este nombre; el certificado se comprueba igual con el nombre
 const API = `https://${SERVIDOR}/server/api`;
 export const URL_BUSQUEDA = `${API}/discover/search/objects?query=${encodeURIComponent('"Boletín Diario Oceanográfico"')}&sort=dc.date.accessioned,DESC&size=10`;
-const VIGENCIA_MS = 6 * 3600_000; // cada cuánto se pregunta si hay boletín nuevo
 const INTENTOS = 3; // boletines que se prueban si el más nuevo no se entiende
 const PLAZO_MS = 30_000; // para todo: la actualización al abrir la página tiene 2 min en total
 const MAX_BYTES = 30_000_000;
@@ -142,20 +142,25 @@ export async function construirOrilla({ previo = null, ahora = new Date(), pedir
   throw fallo;
 }
 
+// Pregunta cada 3 h si hay boletín nuevo. 'reciente' (no preguntó), 'actualizado' o 'fallo'.
 export async function escribirOrilla(destino, { ahora = new Date(), pedir } = {}) {
   let previo = null;
   try {
     const d = JSON.parse(fs.readFileSync(destino, 'utf8'));
     if (d?.estaciones && d.orden) previo = d;
   } catch { /* sin previo */ }
-  const edad = ahora.getTime() - Date.parse(previo?.consultadoEn ?? '');
-  if (edad >= 0 && edad < VIGENCIA_MS) return;
+  if (!tocaLeer(previo?.consultadoEn, ahora)) return 'reciente';
   try {
     const datos = await construirOrilla({ previo, ahora, pedir });
     fs.mkdirSync(path.dirname(destino), { recursive: true });
-    fs.writeFileSync(destino, `${JSON.stringify(datos)}\n`);
+    // Con temporal y renombrado: quien esté armando el sitio nunca copia un archivo a medias.
+    const temporal = `${destino}.${process.pid}.tmp`;
+    fs.writeFileSync(temporal, `${JSON.stringify(datos)}\n`);
+    fs.renameSync(temporal, destino);
     console.log(`orilla.json escrito: ${datos.boletin}, medido el ${datos.fecha}, ${Object.keys(datos.estaciones).length} estaciones`);
+    return 'actualizado';
   } catch (e) {
     console.warn(`No pude actualizar la temperatura en la orilla (se conserva la anterior): ${e.message}`);
+    return 'fallo';
   }
 }

@@ -39,7 +39,8 @@ async function principal() {
     );
     if (dhn.parseError) console.warn(`Aviso no entendido: ${dhn.avisoCrudo.motivo}`);
   }
-  // La lectura de cada hora es solo el DHN; la temperatura del mar, los grifos y la orilla van con la diaria y al abrir la página.
+  // La lectura de cada hora es solo el DHN; la temperatura del mar, los grifos y la orilla van con la diaria y, cada 3 h, con
+  // deploy/vps/actualizar-mar.sh.
   if (process.argv.includes('--solo-dhn')) {
     // Código 3: sin novedades; actualizar.sh no reconstruye el sitio.
     if (!cambio) process.exitCode = 3;

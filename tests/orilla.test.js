@@ -85,16 +85,22 @@ test('construirOrilla: si el más nuevo no se entiende o trae una fecha dudosa, 
   }
 });
 
-test('escribirOrilla: pregunta como mucho cada 6 h y un fallo conserva lo anterior', async () => {
-  const destino = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'orilla-')), 'orilla.json');
+test('escribirOrilla: pregunta cada 3 h y un fallo conserva lo anterior', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orilla-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const destino = path.join(dir, 'orilla.json');
   const s = servidor([objeto(338, 2026)], { 338: pdf() });
-  await escribirOrilla(destino, { ahora: AHORA, pedir: s.pedir });
+  const mas = (h) => new Date(AHORA.getTime() + h * 3600_000);
+  assert.equal(await escribirOrilla(destino, { ahora: AHORA, pedir: s.pedir }), 'actualizado');
   const antes = fs.readFileSync(destino, 'utf8');
   const n = s.pedidas.length;
-  await escribirOrilla(destino, { ahora: new Date(AHORA.getTime() + 5 * 3600_000), pedir: s.pedir });
+  assert.equal(await escribirOrilla(destino, { ahora: mas(2), pedir: s.pedir }), 'reciente');
   assert.equal(s.pedidas.length, n);
-  await escribirOrilla(destino, { ahora: new Date(AHORA.getTime() + 7 * 3600_000), pedir: async () => { throw new Error('caído'); } });
+  assert.equal(await escribirOrilla(destino, { ahora: mas(3), pedir: async () => { throw new Error('caído'); } }), 'fallo');
   assert.equal(fs.readFileSync(destino, 'utf8'), antes);
+  assert.equal(await escribirOrilla(destino, { ahora: mas(3), pedir: s.pedir }), 'actualizado');
+  assert.equal(s.pedidas.length, n + 1); // sin boletín nuevo, solo la búsqueda
+  assert.deepEqual(fs.readdirSync(dir), ['orilla.json']); // sin temporales
 });
 
 test('bajar: solo habla con el repositorio de IMARPE y por https', async () => {

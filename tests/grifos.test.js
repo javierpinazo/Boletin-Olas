@@ -154,12 +154,13 @@ test('actualizarGrifos: no consulta si es reciente, lee si es antiguo y conserva
   assert.equal(await actualizarGrifos(config, destino, { fetchFn: bien, ahora: mas(200) }), 'actualizado');
 });
 
-test('actualizar-mar.sh: lee los grifos y la temperatura aunque falle el mar, y publica si cambiaron', () => {
+test('actualizar-mar.sh: lee los grifos, la temperatura y la orilla aunque falle el mar, y publica si cambiaron', () => {
   const sh = fs.readFileSync(new URL('../deploy/vps/actualizar-mar.sh', import.meta.url), 'utf8');
   assert.match(sh, /node job\/run-mar\.js \|\| estado=\$\?/);
   assert.match(sh, /node job\/run-grifos\.js \|\| /);
   assert.match(sh, /node job\/run-temp-mar\.js \|\| /);
-  assert.match(sh, /for f in grifos\.json temp-mar\.json; do/);
+  assert.match(sh, /node job\/run-orilla\.js \|\| /);
+  assert.match(sh, /for f in grifos\.json temp-mar\.json orilla\.json; do/);
   assert.match(sh, /exit "\$estado"\s*$/);
 });
 
