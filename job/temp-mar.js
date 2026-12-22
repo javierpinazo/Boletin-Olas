@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pedirCelda } from './oisst.js';
 import { pedirOpenMeteo } from './sst-openmeteo.js';
+import { tocaLeer } from './refresco.js';
 
 const FUENTES = { oisst: 'NOAA OISST v2.1 (preliminar)', openmeteo: 'Open-Meteo Marine (respaldo)' };
 const redondear = (x) => Math.round(x * 10) / 10;
@@ -108,9 +109,20 @@ export async function escribirTempMar(zonas, destino, opciones = {}) {
   try {
     const datos = await construirTempMar(zonas, { previo: leerPrevio(destino), ...opciones });
     fs.mkdirSync(path.dirname(destino), { recursive: true });
-    fs.writeFileSync(destino, `${JSON.stringify(datos)}\n`);
+    // Con temporal y renombrado: quien esté armando el sitio nunca copia un archivo a medias.
+    const temporal = `${destino}.${process.pid}.tmp`;
+    fs.writeFileSync(temporal, `${JSON.stringify(datos)}\n`);
+    fs.renameSync(temporal, destino);
     console.log(`temp-mar.json escrito: ${Object.entries(datos.zonas).map(([k, v]) => `${k} ${v.actual} °C (${v.fecha}, ${v.fuente})`).join(', ')}`);
+    return true;
   } catch (e) {
     console.warn(`No pude actualizar la temperatura del mar (se conserva la anterior): ${e.message}`);
+    return false;
   }
+}
+
+// 'reciente' (no revisó), 'actualizado' o 'fallo'. Al revisar solo se piden las zonas que lo necesitan (ver `vigente`).
+export async function actualizarTempMar(zonas, destino, { ahora = new Date(), ...opciones } = {}) {
+  if (!tocaLeer(leerPrevio(destino)?.generadoEn, ahora)) return 'reciente';
+  return (await escribirTempMar(zonas, destino, { ahora, ...opciones })) ? 'actualizado' : 'fallo';
 }

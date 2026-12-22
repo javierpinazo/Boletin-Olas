@@ -94,8 +94,15 @@ Registro del cron: `/home/PayHub/boletin-olas-cron.log`.
 
 `job/grifos.js` baja el Excel público de Osinergmin "Últimos precios registrados en EVPC" (el registro que alimenta
 Facilito; Facilito en sí exige reCAPTCHA y no se lee) y escribe `data/grifos.json`. Corre junto con el DHN en `run.js`
-(cron de las 6 a. m. y actualización al abrir la página). Si falla, se conserva el archivo anterior. Los grifos favoritos,
-el combustible y los tramos de la ruta están en `site/config.json` (`grifos`).
+(cron de las 6 a. m.) y, desde el 2026-12-21, cada 3 h con `job/run-grifos.js`, que lanza el cron de 15 minutos de
+`actualizar-mar.sh` (no hay que instalar otro) y mira la hora de los propios precios. Si falla, se conserva el archivo anterior. Los grifos favoritos,
+el combustible y los tramos de la ruta están en `site/config.json` (`grifos`). Osinergmin abre una carpeta por año: se
+lee la del año en curso y, mientras dé 404, la del anterior.
+
+## Temperatura del mar cada 3 h (2026-12-21)
+
+`job/run-temp-mar.js` revisa `data/temp-mar.json` cada 3 h, también desde `actualizar-mar.sh`. NOAA publica un dato por
+día, así que una zona leída hace menos de 12 h no se vuelve a pedir, salvo que el satélite vaya atrasado.
 
 ## Mar desde el servidor (2026-11-29)
 

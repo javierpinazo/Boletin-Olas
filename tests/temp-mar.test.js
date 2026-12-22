@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { centroCelda, pedirCelda } from '../job/oisst.js';
-import { construirTempMar, escribirTempMar } from '../job/temp-mar.js';
+import { construirTempMar, escribirTempMar, actualizarTempMar } from '../job/temp-mar.js';
 
 const csv = (...filas) => `time,zlev,latitude,longitude,sst\nUTC,m,degrees_north,degrees_east,degree_C\n${filas.join('\n')}\n`;
 const ok = (texto) => ({ ok: true, status: 200, text: async () => texto });
@@ -142,4 +142,27 @@ test('un dato satelital atrasado no cuenta como vigente aunque se haya leído ha
   const previo = { zonas: { callao: { fecha: '2026-11-28', actual: 25, fuente: 'oisst', serie: [], leidoEn: '2026-12-03T11:00:00Z' } } };
   const t = await construirTempMar([CALLAO], { fetchFn: fuentes({ noaa: '2026-11-28', om: '2026-12-03' }), ahora: HOY, espera: 0, previo });
   assert.equal(t.zonas.callao.fecha, '2026-12-03');
+});
+
+// ---------- Cada 3 h, con su propia hora (no la del DHN) ----------
+test('actualizarTempMar: se revisa cada 3 h y conserva la copia si fallan las fuentes', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'temp-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const destino = path.join(dir, 'temp-mar.json');
+  let llamadas = 0;
+  const bien = async () => { llamadas += 1; return ok(DATOS); };
+  const mal = async () => ({ ok: false, status: 400 });
+  const mas = (h) => new Date(AHORA.getTime() + h * 3600_000);
+  const leer = () => JSON.parse(fs.readFileSync(destino, 'utf8'));
+
+  assert.equal(await actualizarTempMar([CALLAO], destino, { fetchFn: mal, ahora: AHORA, espera: 0 }), 'fallo');
+  assert.equal(await actualizarTempMar([CALLAO], destino, { fetchFn: bien, ahora: AHORA }), 'actualizado');
+  assert.equal(await actualizarTempMar([CALLAO], destino, { fetchFn: bien, ahora: mas(1) }), 'reciente');
+  assert.equal(await actualizarTempMar([CALLAO], destino, { fetchFn: bien, ahora: mas(3) }), 'actualizado');
+  assert.equal(llamadas, 1); // el dato es diario: antes de 12 h no se vuelve a pedir la zona
+  await actualizarTempMar([CALLAO], destino, { fetchFn: bien, ahora: mas(13) });
+  assert.equal(llamadas, 2);
+  await actualizarTempMar([CALLAO], destino, { fetchFn: mal, ahora: mas(26), espera: 0 });
+  assert.equal(leer().zonas.callao.actual, 23.3);
+  assert.deepEqual(fs.readdirSync(dir), ['temp-mar.json']); // sin temporales
 });
