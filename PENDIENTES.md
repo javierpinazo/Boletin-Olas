@@ -77,6 +77,14 @@ rama `version-go`. Diseño en `docs/superpowers/specs/2026-12-25-tramos-por-hora
 - [x] Pasar `olas-por-horas` a `main`, subirla y actualizar la VPS con `deploy/vps/actualizar-codigo.sh`.
 - [ ] Verlo en un celular. La versión nueva sale en la segunda apertura.
 
+## 6. Osinergmin no acepta conexiones desde la VPS
+
+Desde el 2026-12-24, cerca de las 21:00, rechaza a la VPS y a los 12 servidores de otros países con que se probó; desde el
+Perú el archivo se descarga bien. La app conserva los últimos precios, dice su antigüedad y reintenta cada 15 min.
+
+- [ ] El lunes 28, comprobar si volvió: `generadoEn` en `https://olaspaddle.duckdns.org/data/grifos.json`.
+- [ ] Si sigue cerrado, decidir si una PC en el Perú descarga el archivo y envía los precios, y escribir a Osinergmin.
+
 ## Publicado el 2026-12-21
 
 - [x] Precios de los grifos cada 3 h, sin depender de la hora del DHN, y "precio de hoy" contado en fecha de Lima (`b5bf3d1`).

@@ -24,6 +24,7 @@ import { cargarAvisos, cargarPronosticos } from './senamhi-cargar.js';
 import { resumenClima, lineaResumen, avisosParaPlayas, tituloCorto, lineaAvisos } from './clima.js';
 import { textoPlaya, dibujarPlaya } from './compartir-playa.js';
 import { estacionesCercanas, haceDias } from './orilla.js';
+import { diasDePrecio, textoPrecio, lecturaAtrasada } from './antiguedad-grifos.js';
 
 const SIMBOLO = { verde: '✔', amarillo: '⚠', naranja: '▲', rojo: '✖' };
 const ETIQUETA = { verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
@@ -1522,12 +1523,12 @@ function destinoGrifo(g) {
 }
 const enlaceMaps = (g) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(destinoGrifo(g))}`;
 const enlaceWaze = (g) => `https://waze.com/ul?q=${encodeURIComponent(destinoGrifo(g))}&navigate=yes`;
-const fechaPrecio = (g) => (g.dias === 0 ? 'precio de hoy' : g.dias === 1 ? 'precio de ayer' : `precio de hace ${g.dias} días`);
 
 function filaGrifo(g, referencia) {
   if (g.sinPrecio) {
     return el('li', { class: 'grifo' }, el('div', { class: 'datos' }, el('strong', { text: nombreGrifo(g) }), el('small', { class: 'gris', text: 'Sin precio vigente en el registro' })));
   }
+  const dias = diasDePrecio(g, Date.now());
   const dif = referencia === null ? null : Math.round((g.precio - referencia) * 100) / 100;
   const etiqueta = dif === null ? null : dif <= 0.005 ? 'el más barato' : `+${soles(dif)}`;
   const tono = dif === null ? 'gris' : dif <= 0.005 ? 'verde' : dif <= 0.5 ? 'amarillo' : 'rojo';
@@ -1535,7 +1536,7 @@ function filaGrifo(g, referencia) {
     el('div', { class: 'datos' },
       el('strong', { text: nombreGrifo(g) }),
       el('small', { class: 'gris', text: [g.nombre ? titulo(g.razon) : null, titulo(g.distrito), titulo(g.direccion)].filter(Boolean).join(' · ') }),
-      el('small', { class: g.dias > 7 ? 'nota' : 'gris', text: fechaPrecio(g) })),
+      el('small', { class: dias > 7 ? 'nota' : 'gris', text: textoPrecio(dias) })),
     el('div', { class: 'lado' },
       el('div', { class: 'precio' }, el('span', { class: 'monto', text: soles(g.precio) }), etiqueta ? el('span', { class: `chip ${tono}`, text: etiqueta }) : null),
       el('div', { class: 'ir' },
@@ -1555,6 +1556,8 @@ function seccionGrifos() {
       el('h2', { text: `Combustible · ${grifos.producto}` }),
       referencia !== null ? el('span', { class: 'grifos-desde', text: `Desde ${soles(referencia)}` }) : null));
   const plegable = el('details', estado.grifosAbierto ? { open: '' } : {}, cabecera,
+    lecturaAtrasada(grifos.generadoEn, Date.now())
+      ? el('p', { class: 'nota', text: `⚠ Sin lectura nueva de Osinergmin desde el ${fechaCorta(generado)}, ${horaCorta(generado)}. Los precios pueden haber cambiado.` }) : null,
     referencia !== null ? el('p', { class: 'resumen', text: `El más barato de estas opciones: ${soles(referencia)} por ${grifos.unidad}. Mediana en Lima: ${soles(grifos.medianaLima)}.` }) : null,
     el('h3', { text: 'Grifos destacados' }),
     el('ul', {}, grifos.favoritos.map((g) => filaGrifo(g, referencia))),
