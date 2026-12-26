@@ -314,3 +314,31 @@ test('horizonte: cruce de año ("hasta el 02 de enero" en un aviso de diciembre)
   });
   assert.equal(a.validoHasta, '2027-01-02');
 });
+
+// ---------- Intermitencias con fecha (56-26) ----------
+
+const niveles = (l) => l.map((p) => [p.nivel, p.desde.slice(0, 13)]);
+
+test('cuerpo: "con intermitencias de fuerte el jueves 24" vale solo ese día y luego vuelve al nivel anterior (56-26)', () => {
+  const l = parsearLinea('Arribo de oleaje ligero del noroeste desde la madrugada del miércoles 23, incrementando a moderado en la mañana del mismo día con intermitencias de fuerte el jueves 24 y decreciendo a ligero desde la tarde del viernes 25 de diciembre.', '2026-12-19');
+  assert.deepEqual(niveles(l), [
+    ['ligero', '2026-12-23T00'], ['moderado', '2026-12-23T06'], ['fuerte', '2026-12-24T00'], ['moderado', '2026-12-25T00'], ['ligero', '2026-12-25T12'],
+  ]);
+});
+
+test('cuerpo: intermitencia con fecha al final de la frase también termina ese día', () => {
+  const l = parsearLinea('Oleaje moderado del suroeste desde la mañana del miércoles 23 con intermitencia de fuerte el jueves 24 de diciembre.', '2026-12-19');
+  assert.deepEqual(niveles(l), [['moderado', '2026-12-23T06'], ['fuerte', '2026-12-24T00'], ['moderado', '2026-12-25T00']]);
+});
+
+test('cuerpo: si el nivel siguiente empieza ese mismo día, no se vuelve al anterior', () => {
+  const l = parsearLinea('Oleaje moderado del suroeste desde la tarde del jueves 24 con intermitencias de fuerte el jueves 24 y decreciendo a ligero desde la noche del mismo día.', '2026-12-19');
+  assert.deepEqual(niveles(l), [['moderado', '2026-12-24T12'], ['fuerte', '2026-12-24T12'], ['ligero', '2026-12-24T18']]);
+});
+
+test('cuerpo: intermitencia con varias fechas, o con una que no cuadra, cuenta todo el periodo (lado seguro)', () => {
+  for (const cuando of ['el jueves 24 y viernes 25', 'el jueves 24 al sábado 26', 'el jueves 24, viernes 25', 'el lunes 24', 'el martes 22', 'hasta el jueves 24']) {
+    const l = parsearLinea(`Oleaje moderado del suroeste desde la mañana del miércoles 23 con intermitencias de fuerte ${cuando} y decreciendo a ligero desde la tarde del domingo 27.`, '2026-12-19');
+    assert.deepEqual(niveles(l), [['moderado', '2026-12-23T06'], ['fuerte', '2026-12-23T06'], ['ligero', '2026-12-27T12']], cuando);
+  }
+});

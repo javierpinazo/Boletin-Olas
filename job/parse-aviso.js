@@ -140,6 +140,26 @@ function parsearNarrativa(t, emision, clausula) {
   return linea;
 }
 
+// "con intermitencias de fuerte el jueves 24 y decreciendo a …": un solo día, con su número. Lo que siga debe ser el fin
+// de la frase o el cambio siguiente; con otra fecha ("el jueves 24 y viernes 25") no se reconoce.
+const RE_INTERMITENCIA_DE_UN_DIA = new RegExp(
+  `^ (?:durante )?(?:el )?(?:${SEMANA} )?(\\d{1,2})\\b(?: de [a-z]+\\b)?\\s*(?:$|[.;]|,?\\s*(?:[ye] )?[a-z]+(?:ando|iendo)(?:se)?\\b)`);
+
+// { desde, hasta } de ese día, sin empezar antes que el nivel anterior; null si no se reconoce o la fecha no cuadra.
+function diaDeIntermitencia(segmento, desdeAnterior, emision) {
+  const m = RE_INTERMITENCIA_DE_UN_DIA.exec(segmento);
+  if (!m) return null;
+  let fecha;
+  try {
+    fecha = resolverDia(Number(m[2]), m[1] ?? null, emision);
+  } catch {
+    return null;
+  }
+  const inicio = instanteLima(fecha, 0);
+  const hasta = instanteLima(sumarDias(fecha, 1), 0);
+  return hasta > desdeAnterior ? { fecha, desde: inicio > desdeAnterior ? inicio : desdeAnterior, hasta } : null;
+}
+
 // "Persistencia de oleaje ligero ... incrementando a moderado desde la noche del mismo día y
 // decreciendo a ligero desde la tarde del viernes 09 de octubre" -> línea de tiempo de niveles.
 // Devuelve null si la cláusula no menciona niveles de oleaje.
@@ -150,6 +170,7 @@ export function parsearLinea(clausula, emision) {
   if (RE_NARRATIVA.test(t)) return parsearNarrativa(t, emision, clausula);
   const linea = [];
   let fechaPrevia = null;
+  let volver = null; // al acabar una intermitencia de un solo día se vuelve al nivel anterior
   marcas.forEach((marca, i) => {
     const segmentoDe = (k) => t.slice(marcas[k].index + marcas[k][0].length, marcas[k + 1]?.index ?? t.length);
     const segmento = segmentoDe(i);
@@ -165,10 +186,13 @@ export function parsearLinea(clausula, emision) {
       if (i === 0) {
         fecha = emision; // "Persistencia de oleaje ligero": ya presente al emitirse el aviso
       } else if (/intermiten/.test(antes)) {
-        // "ligero con intermitencia de moderado": sin hora, se asume moderado todo el periodo
+        const anterior = linea[linea.length - 1];
+        const dia = diaDeIntermitencia(segmento, anterior.desde, emision);
+        // "ligero con intermitencia de moderado": sin fecha, se asume moderado todo el periodo
         // (lado seguro: nivelEn toma el último punto con la misma hora de inicio).
-        fecha = null;
-        desde = linea[linea.length - 1].desde;
+        fecha = dia?.fecha ?? null;
+        desde = dia?.desde ?? anterior.desde;
+        if (dia) volver = { nivel: anterior.nivel, desde: dia.hasta, despuesDe: i };
       } else {
         throw new AvisoNoEntendido(`Nivel "${marca[0]}" sin momento de inicio: "${clausula}"`);
       }
@@ -180,11 +204,16 @@ export function parsearLinea(clausula, emision) {
     }
     if (fecha !== null) fechaPrevia = fecha;
     desde ??= instanteLima(fecha, hora);
+    if (volver && volver.despuesDe < i) {
+      if (desde > volver.desde) linea.push({ nivel: volver.nivel, desde: volver.desde });
+      volver = null;
+    }
     if (linea.length && desde < linea[linea.length - 1].desde) {
       throw new AvisoNoEntendido(`Línea de tiempo desordenada: "${clausula}"`);
     }
     linea.push({ nivel: marca[0] === 'condiciones normales' ? 'normal' : marca[0], desde });
   });
+  if (volver) linea.push({ nivel: volver.nivel, desde: volver.desde });
   return linea;
 }
 

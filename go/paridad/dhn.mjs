@@ -45,6 +45,12 @@ const renglon = () => `${de(['? ', '• ', 'a) ', 'b.', 'o ', '▪', '', '', '1)
 
 const cuantas = Number(process.argv[2] ?? 400);
 const frases = Array.from({ length: cuantas }, frase);
+// Intermitencias con fecha (56-26): un solo día, varios, o una fecha que no cuadra.
+for (const cuando of ['el jueves 15', 'el 15 de octubre', 'durante el jueves 15 de octubre,', 'jueves 15.', 'el miércoles 14', 'el lunes 15', 'el jueves 08', 'el jueves 15 y viernes 16', 'el jueves 15 al sábado 17', 'el jueves\u00a015']) {
+  for (const sigue of ['', ' y decreciendo a ligero desde la tarde del viernes 16', ' disminuyendo a ligero en la noche del mismo día', ' y decreciendo a ligero desde la tarde del martes 13']) {
+    frases.push(`Oleaje moderado del suroeste desde la mañana del miércoles 14 con intermitencias de fuerte ${cuando}${sigue}`);
+  }
+}
 const avisos = Object.entries(html).filter(([f]) => f.startsWith('aviso')).flatMap(([, h]) => separarItems(h));
 const TITULO = ['AVISO ESPECIAL DE OLEAJE NRO. 39-26 (Válido del 08 al 12 de octubre del 2026)', 'Aviso especial de oleaje N.° 1 - 27 Válido del 30 de diciembre al 02 de enero 2027',
   'AVISO Nº 24-26 válido del 29 al 06 de mayo 2026', 'Sin número válido del 09 a 13 de setiembre 2026', 'NRO. 7-26 válido del 1 al 2 de brumario 2026'];

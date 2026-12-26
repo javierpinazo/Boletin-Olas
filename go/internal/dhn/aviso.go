@@ -290,6 +290,25 @@ func grupos(s string, idx []int) []string {
 	return g
 }
 
+// "con intermitencias de fuerte el jueves 24 y decreciendo a …": un solo día, con su número. Lo que siga debe ser el fin
+// de la frase o el cambio siguiente; con otra fecha ("el jueves 24 y viernes 25") no se reconoce.
+var reIntermitenciaDeUnDia = comun.Regex(`^ (?:durante )?(?:el )?(?:` + semanaRe + ` )?(\d{1,2})\b(?: de [a-z]+\b)?\s*(?:$|[.;]|,?\s*(?:[ye] )?[a-z]+(?:ando|iendo)(?:se)?\b)`)
+
+// Ese día, sin empezar antes que el nivel anterior; ok es false si no se reconoce o la fecha no cuadra.
+func diaDeIntermitencia(segmento, desdeAnterior, emision string) (fecha, desde, hasta string, ok bool) {
+	m := reIntermitenciaDeUnDia.FindStringSubmatch(segmento)
+	if m == nil {
+		return "", "", "", false
+	}
+	fecha, err := resolverDia(numero(m[2]), m[1], emision)
+	if err != nil {
+		return "", "", "", false
+	}
+	desde = max(comun.InstanteLima(fecha, 0), desdeAnterior)
+	hasta = comun.InstanteLima(comun.SumarDias(fecha, 1), 0)
+	return fecha, desde, hasta, hasta > desdeAnterior
+}
+
 // ParsearLinea: "Persistencia de oleaje ligero ... incrementando a moderado desde la noche del mismo día y decreciendo
 // a ligero desde la tarde del viernes 09 de octubre" -> línea de tiempo de niveles. Devuelve nil sin error si la
 // cláusula no menciona niveles de oleaje.
@@ -310,6 +329,7 @@ func ParsearLinea(clausula, emision string) ([]Punto, error) {
 	}
 	var linea []Punto
 	fechaPrevia := emision
+	var volver *Punto // al acabar una intermitencia de un solo día se vuelve al nivel anterior
 	for i, marca := range marcas {
 		palabra := t[marca[0]:marca[1]]
 		segmento := segmentoDe(i)
@@ -320,6 +340,7 @@ func ParsearLinea(clausula, emision string) ([]Punto, error) {
 			m = momentoDeInicio(segmentoDe(i + 1))
 		}
 		var desde string
+		var volverLuego *Punto
 		switch {
 		case m != nil:
 			fecha := fechaPrevia // "del mismo día" o solo "desde la tarde"
@@ -337,16 +358,28 @@ func ParsearLinea(clausula, emision string) ([]Punto, error) {
 		case i == 0: // "Persistencia de oleaje ligero": ya presente al emitirse el aviso
 			desde = comun.InstanteLima(emision, 0)
 		case strings.Contains(ultimasLetras(t[:marca[0]], antesIntermiten), "intermiten"):
-			// "ligero con intermitencia de moderado": sin hora, se asume moderado todo el periodo (lado seguro: la
+			// "ligero con intermitencia de moderado": sin fecha, se asume moderado todo el periodo (lado seguro: la
 			// página toma el último punto con la misma hora de inicio).
-			desde = linea[len(linea)-1].Desde
+			anterior := linea[len(linea)-1]
+			desde = anterior.Desde
+			if fecha, inicio, hasta, ok := diaDeIntermitencia(segmento, anterior.Desde, emision); ok {
+				fechaPrevia, desde = fecha, inicio
+				volverLuego = &Punto{anterior.Nivel, hasta}
+			}
 		default:
 			return nil, noEntiendo(`Nivel "%s" sin momento de inicio: "%s"`, palabra, clausula)
 		}
+		if volver != nil && desde > volver.Desde {
+			linea = append(linea, *volver)
+		}
+		volver = volverLuego
 		if n := len(linea); n > 0 && desde < linea[n-1].Desde {
 			return nil, noEntiendo(`Línea de tiempo desordenada: "%s"`, clausula)
 		}
 		linea = append(linea, Punto{nombreDeNivel(palabra), desde})
+	}
+	if volver != nil {
+		linea = append(linea, *volver)
 	}
 	return linea, nil
 }
