@@ -6,7 +6,7 @@ export const COLOR_PUNTO = { verde: '#5fd394', amarillo: '#f2c14e', naranja: '#f
 
 // datos: {
 //   fecha, titular ("Hoy se rema\ncon cuidado"), mejor ("Yuyos, 9–17 h" o null),
-//   oleaje: { texto, color }, mar: { actual, dif } | null,
+//   oleaje: { texto, color, nota? ("hasta las 12 h, luego Leve") }, mar: { actual, dif } | null,
 //   playas: [{ nombre, color, estado, ola, viento, rafaga }], luna: { nombre, p }, url, firma: { texto, url }
 // }
 // El mensaje no repite lo que ya muestra la imagen: el veredicto en una línea y los enlaces.
@@ -131,7 +131,7 @@ export function dibujarTarjeta(canvas, datos) {
       texto(ctx, nota, x + 36, fy + 216, fw - 72, 32, CUERPO(500));
     }
   };
-  ficha(M, 'Oleaje (DHN)', datos.oleaje.texto, COLOR_PUNTO[datos.oleaje.color] ?? '#e8f1f8', null);
+  ficha(M, 'Oleaje (DHN)', datos.oleaje.texto, COLOR_PUNTO[datos.oleaje.color] ?? '#e8f1f8', datos.oleaje.nota ?? null);
   if (datos.mar) {
     ficha(M + fw + 30, 'Mar', `${datos.mar.actual} °C`, '#e8f1f8', datos.mar.dif ? `${datos.mar.dif} vs. habitual` : null);
   }

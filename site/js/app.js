@@ -1,6 +1,7 @@
 import { horasDelDia, ahoraLima, mareasDelDia } from './mar.js';
 import { cargarMarServidor, estadoMar } from './mar-servidor.js';
 import { diaDeOleaje } from './oleaje-dia.js';
+import { tramosNoAptos, tramosOleajeFuerte, jornadaDe, fraseTramo, textoTramo, textoTramos } from './tramos.js';
 import {
   evaluarPlayaDia, evaluarTsunami, estadoDhn, estadoDia, resultadoSinMar, alertaOleaje, resumenOleajeDia, ETIQUETA_NIVEL,
   describirSinBloque, motivoHora, gradoMar, colorRafaga, esTerral, colorSegunPerfil, numeroVelocidad, COLOR_GRADO, ETIQUETA_GRADO,
@@ -253,6 +254,8 @@ function evaluarTodo() {
   });
   const oleaje = resumenOleajeDia({
     aviso: dhn?.aviso ?? null, playas: config.playas, fecha, ventana: config.ventana,
+    // Hoy cuentan solo las horas que quedan.
+    desdeHora: estado.dia === 0 ? Number(ahoraLima(ahoraMs).slice(11, 13)) : undefined,
   });
   return { tsun, resultados, oleaje };
 }
@@ -270,9 +273,13 @@ function infoOleaje(oleaje) {
   const { dhn, ahoraMs, config } = estado;
   const { sinDatos, motivo, nivelDia } = diaDeOleaje(oleaje, estadoDhn(dhn, ahoraMs, config.umbrales));
   const normal = nivelDia === 'normal';
-  const unico = oleaje && oleaje.grupos.every((g) => g.texto === oleaje.grupos[0].texto);
-  return { sinDatos, motivo, nivelDia, normal, unico };
+  const grupos = oleaje?.grupos ?? [];
+  const unico = grupos.length > 0 && grupos.every((g) => g.texto === grupos[0].texto);
+  const cambia = grupos.some((g) => g.segmentos.length > 1); // el nivel no es el mismo en todas las horas que quedan
+  return { sinDatos, motivo, nivelDia, normal, unico, cambia };
 }
+
+const enMinuscula = (t) => t.toLowerCase().replace(/dhn/g, 'DHN');
 
 // Qué decir cuando no se sabe cómo estará el oleaje.
 const SIN_OLEAJE = {
@@ -282,21 +289,24 @@ const SIN_OLEAJE = {
 };
 
 function bloqueOleaje(oleaje) {
-  const { sinDatos, motivo, nivelDia, normal } = infoOleaje(oleaje);
-  const actual = nivelDia === 'muy fuerte' ? 'fuerte' : nivelDia;
+  const { sinDatos, motivo, nivelDia, normal, unico, cambia } = infoOleaje(oleaje);
+  // Se encienden todos los niveles que habrá en las horas que quedan.
+  const niveles = new Set([nivelDia, ...(cambia ? oleaje.grupos.flatMap((g) => g.segmentos.map((s) => s.nivel)) : [])]
+    .map((n) => (n === 'muy fuerte' ? 'fuerte' : n)));
+  const conHorario = !cambia ? ` ${ETIQUETA_NIVEL[nivelDia].toLowerCase()}`
+    : unico ? `: ${enMinuscula(oleaje.grupos[0].texto)}` : ` ${ETIQUETA_NIVEL[nivelDia].toLowerCase()}, según la hora y la playa`;
   const color = colorNivel(nivelDia);
   const titular = sinDatos
     ? SIN_OLEAJE[motivo][0]
-    : normal ? 'Día normal: sin oleaje anómalo' : `Oleaje anómalo ${ETIQUETA_NIVEL[nivelDia].toLowerCase()}`;
+    : normal ? 'Día normal: sin oleaje anómalo' : `Oleaje anómalo${conHorario}`;
   const subtitulo = sinDatos
     ? SIN_OLEAJE[motivo][1]
     : normal
       ? `El DHN no tiene avisos de oleaje anómalo para este día.${motivo === 'sin-aviso' ? ' Puede emitir uno nuevo: revisa dhn.mil.pe antes de salir.' : ''}`
       : null;
   const medidor = el('div', { class: 'medidor', role: 'img', 'aria-label': `Oleaje anómalo: ${titular}` },
-    PASOS_OLEAJE.map(([clave, texto, c]) => el('span', { class: `paso ${c}${!sinDatos && clave === actual ? ' activo' : ''}`, text: texto })));
-  const unico = oleaje && oleaje.grupos.every((g) => g.texto === oleaje.grupos[0].texto);
-  const detalle = sinDatos || normal
+    PASOS_OLEAJE.map(([clave, texto, c]) => el('span', { class: `paso ${c}${!sinDatos && niveles.has(clave) ? ' activo' : ''}`, text: texto })));
+  const detalle = sinDatos || normal || (unico && cambia) // con un solo horario ya lo dice el titular
     ? []
     : (unico ? [{ ...oleaje.grupos[0], playas: null }] : oleaje.grupos).map((g) => el('p', { class: 'grupo' },
       g.playas ? el('span', { class: 'gris', text: `${g.playas.join(', ')}: ` }) : null,
@@ -545,7 +555,10 @@ function resumenPlaya(r, oleaje) {
   const { id, etiqueta } = perfil();
   let veredicto;
   let color = r.color;
-  if (r.bloque) veredicto = `${ETIQUETA_OCEANO[r.color]}, de ${r.bloque.desde} a ${r.bloque.hasta} h`;
+  if (r.bloque) {
+    const partes = tramosDe(r).map((t) => `${ETIQUETA_OCEANO[t.color].toLowerCase()} de ${t.desde} a ${t.hasta} h`);
+    veredicto = mayuscula(partes.join(' · '));
+  }
   else if (r.estado !== 'ok') { veredicto = ETIQUETA_ESTADO[r.estado]; color = 'gris'; } else {
     const d = r.grado || !perfil().escalaMar ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
     veredicto = `${ETIQUETA_OCEANO[d.color] ?? 'No apto'}: ${d.chip.toLowerCase()}`;
@@ -568,14 +581,14 @@ function resumenPlaya(r, oleaje) {
   // Lo que se comparte sale de la pantalla: unos avisos sin comprobar se dicen, no se callan.
   const sinComprobar = estado.senamhi.avisos === undefined || vista.tipo === 'sin-comprobar';
   const alerta = evaluarTsunami(estado.dhn?.tsunami, estado.ahoraMs).estado === 'alerta';
-  const chip = chipDePlaya(r);
+  const chip = distintivos(r)[0];
   return {
     fecha: fmt(ms, { weekday: 'long', day: 'numeric', month: 'short' }),
     ...(id === 'sup' ? {} : { deporte: etiqueta }),
     playa: r.playa.nombre,
     veredicto,
     color,
-    chip: { texto: chip.textContent, color: colorDeNodo(chip) },
+    chip: { texto: r.bloque ? textoTramos(tramosDe(r), jornadaDe(r.horas), SIMBOLO) : chip.textContent, color: r.bloque ? r.color : colorDeNodo(chip) },
     alerta: alerta ? 'ALERTA del DHN por sismo/tsunami: no salgas al mar' : null,
     oleaje: nivel,
     agua: aguaDe(r.playa),
@@ -865,10 +878,14 @@ function detallePlaya(r) {
 
 // Nivel del DHN en una palabra (Normal / Leve / Medio / Alto) con su color.
 function fichaOleaje(oleaje) {
-  const { sinDatos, nivelDia, normal } = infoOleaje(oleaje);
+  const { sinDatos, nivelDia, normal, unico, cambia } = infoOleaje(oleaje);
   if (sinDatos) return { texto: 'Sin datos', color: 'gris' };
   if (normal) return { texto: 'Normal', color: 'verde' };
-  return { texto: ETIQUETA_NIVEL[nivelDia], color: colorNivel(nivelDia) };
+  const color = colorNivel(nivelDia);
+  const primero = ETIQUETA_NIVEL[oleaje?.grupos[0]?.segmentos[0]?.nivel];
+  // "Medio" y debajo "hasta las 12 h, luego Leve"; el color es el del peor nivel de lo que queda.
+  if (cambia && unico && primero) return { texto: primero, color, nota: oleaje.grupos[0].texto.slice(primero.length + 1) };
+  return { texto: ETIQUETA_NIVEL[nivelDia], color, ...(cambia ? { nota: 'según la hora y la playa' } : {}) };
 }
 
 function fichaTemperatura() {
@@ -896,7 +913,7 @@ function resumenParaCompartir(resultados, oleaje) {
   // En la imagen el color ya dice apto / con cuidado / no apto: el estado va corto (horario o una palabra).
   const estadoPlaya = (r) => {
     if (r.estado === 'sin-mar') return { color: 'gris', estado: 'Sin datos' };
-    if (r.bloque) return { color: r.color, estado: `${r.bloque.desde}–${r.bloque.hasta} h` };
+    if (r.bloque) return { color: r.color, estado: textoTramos(tramosDe(r), jornadaDe(r.horas), SIMBOLO) };
     if (r.estado !== 'ok') return { color: 'gris', estado: ETIQUETA_ESTADO[r.estado] };
     const d = r.grado || !perfil().escalaMar ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
     return { color: d.color, estado: ETIQUETA_OCEANO[d.color] ?? d.chip };
@@ -1039,9 +1056,11 @@ function bannerTsunami(tsun) {
 function bannerOleaje(resultados) {
   const alerta = alertaOleaje(resultados);
   if (!alerta) return null;
+  const { texto, todas } = tramosOleajeFuerte(resultados);
+  const cuando = [todas ? null : 'en algunas playas', texto].filter(Boolean).join(', ');
   return el('section', { class: 'banner rojo', role: 'alert' },
-    el('strong', { text: `✖ Oleaje ${alerta.nivel} según el DHN` }),
-    el('p', { text: 'Hay horas de este día con oleaje anómalo fuerte: esas horas figuran en rojo.' }));
+    el('strong', { text: `✖ Oleaje ${alerta.nivel} según el DHN${cuando ? ` ${cuando}` : ''}` }),
+    el('p', { text: 'Las horas con oleaje anómalo fuerte figuran en rojo.' }));
 }
 
 function bannerSinConexion() {
@@ -1160,15 +1179,33 @@ function mejorOpcion(resultados) {
     el('h2', { text: `${SIMBOLO[mejor.color]} ${mejor.playa.nombre} · ${mejor.bloque.desde}–${mejor.bloque.hasta} h` }));
 }
 
-// Con bloque: su horario y color. Sin bloque: el grado del mar (Mar movido, etc.) con su color.
-function chipDePlaya(r) {
-  if (r.estado !== 'ok') return el('span', { class: 'chip gris', text: ETIQUETA_ESTADO[r.estado] });
+// `tramos` puede faltar si el celular aún tiene en su caché el score.js anterior.
+const tramosDe = (r) => r.tramos ?? [r.bloque];
+
+// Con tramos aptos: un distintivo por tramo, con su horario y color. Sin ellos: el grado del mar (Mar movido, etc.).
+function distintivos(r) {
+  if (r.estado !== 'ok') return [el('span', { class: 'chip gris', text: ETIQUETA_ESTADO[r.estado] })];
   if (r.bloque) {
-    const prefijo = esOceano() ? ETIQUETA_OCEANO[r.color] : SIMBOLO[r.color];
-    return el('span', { class: `chip ${r.color}`, text: `${prefijo} ${r.bloque.desde}–${r.bloque.hasta} h` });
+    const jornada = jornadaDe(r.horas);
+    return tramosDe(r).map((t) => {
+      const horario = textoTramo(t, jornada);
+      const texto = esOceano() ? `${ETIQUETA_OCEANO[t.color]} ${horario.toLowerCase()}` : `${SIMBOLO[t.color]} ${horario}`;
+      return el('span', { class: `chip ${t.color}`, text: texto });
+    });
   }
   const d = r.grado || !perfil().escalaMar ? describirSinBloque(r.grado, r.limitante) : { color: r.color, chip: ETIQUETA[r.color] };
-  return el('span', { class: `chip ${d.color}`, text: `${SIMBOLO[d.color]} ${d.chip}` });
+  return [el('span', { class: `chip ${d.color}`, text: `${SIMBOLO[d.color]} ${d.chip}` })];
+}
+
+const chipDePlaya = (r) => el('span', { class: 'chips' }, distintivos(r));
+
+// Qué lo impide en las horas rojas que quedan: "No apto: hasta las 12 h, oleaje fuerte (DHN) · 13–15 h, mucho viento".
+function lineaNoApto(r) {
+  const tramos = tramosNoAptos(r.horas);
+  if (r.estado !== 'ok' || !tramos.length) return null;
+  const jornada = jornadaDe(r.horas);
+  const partes = tramos.map((t) => [fraseTramo(t, jornada), t.motivo].filter(Boolean).join(', '));
+  return el('p', { class: 'no-apto', text: `No apto: ${partes.join(' · ')}` });
 }
 
 function nivelDePlaya(playa, oleaje) {
@@ -1178,8 +1215,8 @@ function nivelDePlaya(playa, oleaje) {
     const sinAviso = grupo?.tramo !== null && infoOleaje(oleaje).motivo === 'sin-aviso';
     return sinAviso ? el('small', { class: `nivel ${colorNivel('normal')}`, text: 'Oleaje normal' }) : null;
   }
-  const etiqueta = ETIQUETA_NIVEL[grupo.nivelMax];
-  return el('small', { class: `nivel ${colorNivel(grupo.nivelMax)}`, text: `Oleaje ${etiqueta.toLowerCase()}` });
+  const nivel = grupo.segmentos.length > 1 ? grupo.texto : ETIQUETA_NIVEL[grupo.nivelMax];
+  return el('small', { class: `nivel ${colorNivel(grupo.nivelMax)}`, text: `Oleaje ${enMinuscula(nivel)}` });
 }
 
 function notaFactor(r) {
@@ -1313,7 +1350,7 @@ function tarjeta(r, oleaje) {
     if (detalles.open) estado.abiertas.add(r.playa.id);
     else estado.abiertas.delete(r.playa.id);
   });
-  return el('article', { class: 'playa' }, cabecera, climaPlaya(r), avisosFicha(r), panelGrafico(r), detalles, compartirPlaya(r, oleaje));
+  return el('article', { class: 'playa' }, cabecera, climaPlaya(r), avisosFicha(r), lineaNoApto(r), panelGrafico(r), detalles, compartirPlaya(r, oleaje));
 }
 
 const pct = (v, max) => `${Math.max(6, Math.min(100, Math.round((v / max) * 100)))}%`;

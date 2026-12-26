@@ -1,6 +1,6 @@
 # Pendientes
 
-Actualizado el 2026-12-21.
+Actualizado el 2026-12-25.
 
 ## 1. Temperatura en la orilla (IMARPE): publicada, falta verla en un celular
 
@@ -68,6 +68,14 @@ Osinergmin abre una carpeta por año. La app ya busca la de 2027 y, mientras no 
 
 - [ ] En los primeros días de enero, comprobar que los grifos sigan con precios de hoy o de ayer. Si se quedan atrás, ver si
       Osinergmin cambió el nombre del archivo o la carpeta (`urlEvpc`, en `job/grifos.js`).
+
+## 5. Publicar los horarios en los resúmenes
+
+Hecho el 2026-12-25 y sin publicar: rama `olas-por-horas` (la app y el lector de Node) y rama `version-go` (el lector de
+Go). Diseño en `docs/superpowers/specs/2026-12-25-tramos-por-hora-design.md`.
+
+- [ ] Pasar `olas-por-horas` a `main`, subirla y actualizar la VPS con `deploy/vps/actualizar-codigo.sh`.
+- [ ] Verlo en un celular. La versión nueva sale en la segunda apertura.
 
 ## Publicado el 2026-12-21
 

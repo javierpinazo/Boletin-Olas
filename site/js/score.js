@@ -1,5 +1,6 @@
 import { LUGARES } from './lugares.js';
 import { DEPORTES, aNudos } from './sports.js';
+import { tramosAptos, esOleajeFuerte, fraseOleajeFuerte } from './tramos.js';
 
 export const VERDE = 'verde';
 export const AMARILLO = 'amarillo';
@@ -437,7 +438,7 @@ export function evaluarPlayaDia({
 
   const alturas = horas.map((h) => h.dato.hs).filter((v) => !sinDato(v));
   const hsMedia = alturas.length ? alturas.reduce((a, b) => a + b, 0) / alturas.length : null;
-  const dhnAlto = horas.some((h) => h.nivelDhn === 'fuerte' || h.nivelDhn === 'muy fuerte');
+  const dhnAlto = horas.some(esOleajeFuerte);
 
   // Qué limita el día: el factor del peor color que más veces aparece entre las horas. Sirve para no decir
   // "Mar calmo" en verde cuando lo que impide remar es el viento o las ráfagas. En los deportes sin escala del
@@ -468,7 +469,7 @@ export function evaluarPlayaDia({
     grado = hsMedia === null ? null : gradoMar(hsMedia, u);
     if (horas.length > 0 && (tsunamiAlerta || dhnAlto)) grado = 'agitado';
     if (tsunamiAlerta) causa = 'Alerta de sismo/tsunami del DHN';
-    else if (dhnAlto) causa = 'Oleaje Alto según el DHN';
+    else if (dhnAlto) causa = `Oleaje Alto según el DHN ${fraseOleajeFuerte(horas)}`.trim();
     else if (hsMedia !== null && hsMedia > u.altura.verde) {
       const delModelo = horas.map((h) => h.dato.hsModelo ?? h.dato.hs).filter((v) => !sinDato(v));
       const modeloMedia = delModelo.reduce((a, b) => a + b, 0) / delModelo.length;
@@ -479,7 +480,7 @@ export function evaluarPlayaDia({
     } else causa = motivo;
   }
 
-  return { playa, horas, bloque, color, estado, motivo, notas, tramo: tramo?.nombre ?? null, hsMedia, grado, causa, factorOla, factorViento, limitante };
+  return { playa, horas, bloque, tramos: tramosAptos(horas, min), color, estado, motivo, notas, tramo: tramo?.nombre ?? null, hsMedia, grado, causa, factorOla, factorViento, limitante };
 }
 
 // Playa para la que Open-Meteo no respondió: sin semáforo.
@@ -561,9 +562,9 @@ export const ETIQUETA_NIVEL = {
   normal: 'Normal', ligero: 'Leve', moderado: 'Medio', fuerte: 'Alto', 'muy fuerte': 'Alto (muy fuerte)',
 };
 
-function segmentosDelDia(tramo, aviso, fecha, ventana) {
+function segmentosDelDia(tramo, aviso, fecha, ventana, desdeHora) {
   const segmentos = [];
-  for (let h = ventana.horaInicio; h < ventana.horaFin; h++) {
+  for (let h = desdeHora; h < ventana.horaFin; h++) {
     const nivel = nivelEn(tramo, aviso, `${fecha}T${String(h).padStart(2, '0')}:00:00-05:00`);
     const ultimo = segmentos[segmentos.length - 1];
     if (ultimo && ultimo.nivel === nivel) ultimo.hasta = h + 1;
@@ -586,14 +587,16 @@ export function textoSegmentos(segmentos) {
 
 // Nivel del aviso del DHN a lo largo de la ventana de `fecha`, agrupando las playas que comparten
 // tramo. null si no hay aviso. No usa datos del mar: es solo lo que dice el DHN.
-export function resumenOleajeDia({ aviso, playas, fecha, ventana }) {
+// `desdeHora`: la hora actual si es hoy, para contar solo lo que queda. Pasada la ventana, el día completo.
+export function resumenOleajeDia({ aviso, playas, fecha, ventana, desdeHora = ventana.horaInicio }) {
   if (!aviso) return null;
+  const desde = desdeHora >= ventana.horaFin ? ventana.horaInicio : Math.max(desdeHora, ventana.horaInicio);
   const grupos = new Map();
   for (const playa of playas) {
     const tramo = tramoParaPlaya(playa, aviso);
     const clave = tramo?.nombre ?? null;
     if (!grupos.has(clave)) {
-      const segmentos = tramo ? segmentosDelDia(tramo, aviso, fecha, ventana) : [];
+      const segmentos = tramo ? segmentosDelDia(tramo, aviso, fecha, ventana, desde) : [];
       const niveles = segmentos.map((s) => s.nivel).filter((n) => n !== null);
       grupos.set(clave, {
         tramo: clave,
