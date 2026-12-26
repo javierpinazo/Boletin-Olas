@@ -544,7 +544,7 @@ html { scroll-padding-top: 64px; }
 .playa, .playa.sin-datos { min-width: 0; }
 .clima-dia { min-width: 0; color: var(--texto); border: 1px solid var(--borde); border-radius: 10px; padding: 0 12px; margin: 0 0 10px; }
 .playa.sin-datos .clima-dia { margin-top: 8px; }
-.clima-dia summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 8px 0; }
+.clima-dia summary { list-style: none; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; border-radius: 8px; padding: 6px 0; }
 .clima-dia summary::-webkit-details-marker { display: none; }
 .clima-dia summary:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
 .clima-dia summary::after { content: ""; flex: 0 0 auto; width: 9px; height: 9px; margin: 0 4px 4px 4px; border-right: 2px solid var(--suave); border-bottom: 2px solid var(--suave); transform: rotate(45deg); transition: transform .2s; }
@@ -552,11 +552,14 @@ html { scroll-padding-top: 64px; }
 .clima-dia details[open] > summary { margin-bottom: 4px; }
 .clima-dia details[open] { padding-bottom: 8px; }
 .clima-cabecera { flex: 1; min-width: 0; display: block; }
-.clima-dia h4 { margin: 0 0 4px; font-size: .8rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.clima-titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.clima-dia h4 { margin: 0; font-size: .75rem; color: var(--suave); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
 .clima-dia p { margin: 6px 0 0; }
-.clima-dia .clima-texto { font-size: .9rem; }
-.clima-dia .clima-linea { font-size: .85rem; font-weight: 600; }
-.clima-dia .clima-avisos { font-size: .85rem; color: var(--suave); }
+/* Cerrado, el pronóstico va en una línea; al abrir se lee completo. */
+.clima-dia .clima-texto { margin-top: 2px; font-size: .85rem; color: var(--suave); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clima-dia details[open] .clima-texto { white-space: normal; }
+.clima-dia .clima-linea { font-size: .75rem; font-weight: 600; }
+.clima-dia .clima-avisos { margin-top: 2px; font-size: .75rem; color: var(--suave); }
 .clima-tabla { overflow-x: auto; }
 .clima-dia table { border-collapse: collapse; width: 100%; font-size: .8rem; }
 .clima-dia th, .clima-dia td { padding: 4px 6px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--borde); }

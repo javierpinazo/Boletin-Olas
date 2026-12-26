@@ -24,6 +24,7 @@ import { cargarAvisos, cargarPronosticos } from './senamhi-cargar.js';
 import { resumenClima, lineaResumen, avisosParaPlayas, tituloCorto, lineaAvisos } from './clima.js';
 import { textoPlaya, dibujarPlaya } from './compartir-playa.js';
 import { estacionesCercanas, haceDias } from './orilla.js';
+import { lineaCorta } from './clima-corto.js';
 import { diasDePrecio, textoPrecio, lecturaAtrasada } from './antiguedad-grifos.js';
 
 const SIMBOLO = { verde: '✔', amarillo: '⚠', naranja: '▲', rojo: '✖' };
@@ -435,6 +436,7 @@ const listaAvisos = (avisos, leidoEn) => [
 // ---------- Clima del día de cada playa ----------
 const mayuscula = (t) => t.charAt(0).toLocaleUpperCase('es') + t.slice(1);
 const SIN_AVISOS = 'No pude comprobar los avisos de SENAMHI';
+const AVISOS_CORTO = '⚠ Avisos de SENAMHI sin comprobar';
 const enlaceAvisos = () => el('p', {}, el('a', { href: URL_AVISOS, target: '_blank', rel: 'noopener noreferrer', text: 'Ver avisos en SENAMHI' }));
 
 // Las partes del clima de una playa que vienen de SENAMHI: 'texto' y 'avisos' (se ven cerrado) y 'detalle'
@@ -449,7 +451,7 @@ function contenidoClima(parte, playa) {
     }
     const { vista, avisos } = avisosDe(playa);
     if (parte === 'avisos') {
-      const linea = vista.tipo === 'sin-comprobar' ? `⚠ ${SIN_AVISOS}` : avisos.length ? lineaAvisos(avisos) : null;
+      const linea = vista.tipo === 'sin-comprobar' ? AVISOS_CORTO : avisos.length ? lineaAvisos(avisos) : null;
       return hueco(id, linea ? el('p', { class: 'clima-avisos', text: linea }) : null);
     }
     return hueco(id,
@@ -459,7 +461,7 @@ function contenidoClima(parte, playa) {
       enlaceAvisos());
   } catch (e) {
     console.warn(`SENAMHI (${id}): ${e.message}`);
-    return hueco(id, parte === 'avisos' ? el('p', { class: 'clima-avisos', text: `⚠ ${SIN_AVISOS}` }) : null);
+    return hueco(id, parte === 'avisos' ? el('p', { class: 'clima-avisos', text: AVISOS_CORTO }) : null);
   }
 }
 
@@ -486,16 +488,19 @@ function climaPlaya(r) {
   estado.etiquetaCielo.set(r.playa.id, climaDelDia(r.horasDia)?.etiqueta ?? null);
   const resumen = resumenClima(r.horasDia);
   const linea = lineaResumen(resumen);
+  const corta = lineaCorta(resumen);
   const antiguo = r.horasDia.length && estadoMar(estado.consultado[r.indice], Date.now()) === 'viejo';
   const hayModelo = r.horasDia.length > 0;
   const plegable = el('details', estado.climaAbiertos.has(r.playa.id) ? { open: '' } : {},
     el('summary', {},
       el('span', { class: 'clima-cabecera' },
-        el('h4', { text: `Clima de ${NOMBRE_DIA[estado.dia].toLowerCase()}` }),
+        el('span', { class: 'clima-titulo' },
+          el('h4', { text: 'Clima' }),
+          corta ? el('span', { class: 'clima-linea', text: `Modelo: ${corta}` }) : null),
         contenidoClima('texto', r.playa),
-        linea ? el('p', { class: 'clima-linea', text: `Modelo: ${linea}` }) : null,
         antiguo ? el('p', { class: 'clima-linea', text: 'Datos del modelo de hace más de 4 horas' }) : null,
         contenidoClima('avisos', r.playa))),
+    linea ? el('p', { class: 'clima-linea', text: `Modelo: ${linea}` }) : null,
     tablaClima(r.horasDia),
     resumen.sol ? el('p', { text: `Sol: ${resumen.sol.sale} – ${resumen.sol.pone}` }) : null,
     contenidoClima('detalle', r.playa),
